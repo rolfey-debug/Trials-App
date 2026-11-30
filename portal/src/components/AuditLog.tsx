@@ -1,5 +1,5 @@
 /** Audit log — every correction ever made, newest first. Nothing in the
- * system is silently fixed: relabels, exclusions and value edits each leave
+ * system is silently fixed: relabels, exclusions, reinstatements and value edits each leave
  * a row here with the original, the change, who made it and why. */
 import { useEffect, useState } from 'react'
 import { loadCorrections, portalToken, type CorrectionRow } from '../lib/db'
@@ -10,11 +10,13 @@ const KIND: Record<CorrectionRow['kind'], { chip: string; bg: string; fg: string
   value: { chip: 'VALUE EDIT', bg: '#E3F1EA', fg: '#00623C' },
   relabel: { chip: 'RELABEL', bg: '#FBEAE3', fg: '#A93414' },
   exclude: { chip: 'EXCLUDE', bg: '#EFEFF1', fg: '#58585B' },
+  reinstate: { chip: 'REINSTATE', bg: '#E3F1EA', fg: '#00623C' },
 }
 
 function detail(c: CorrectionRow): string {
   if (c.kind === 'value') return `${c.measure ?? 'value'}: ${c.old_value ?? '—'} → ${c.new_value ?? '—'}`
   if (c.kind === 'relabel') return `treatment T${c.original_t ?? '—'} → T${c.effective_t ?? '—'}`
+  if (c.kind === 'reinstate') return `${c.measure ? c.measure + ': ' : ''}exclusion lifted, plot back in the analysis`
   return 'plot excluded from analysis'
 }
 

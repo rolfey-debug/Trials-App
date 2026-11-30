@@ -409,6 +409,13 @@ function observationsHtml(rounds: Round[], trts: TreatmentRow[], corrections: Re
 
 // --- the report --------------------------------------------------------------
 
+/** The 'exclude' corrections still in force: a later 'reinstate' for the
+ * same plot and measure (or for the whole plot) cancels an exclusion. */
+export function activeExclusions(corrections: ReportCorrection[]): ReportCorrection[] {
+  const reinstated = corrections.filter((c) => c.kind === 'reinstate')
+  return corrections.filter((c) => c.kind === 'exclude' && !reinstated.some((r) => r.plot === c.plot && (!r.measure || r.measure === c.measure) && (r.made_at ?? '') >= (c.made_at ?? '')))
+}
+
 export function trialReportHtml(d: ReportData): string {
   const { trial, scores, measures } = d
   // plots taken out of the trial carry no weight in means or letters; they
@@ -418,8 +425,7 @@ export function trialReportHtml(d: ReportData): string {
   // it out of that measure only (and of yield derived from a bucket weight).
   const out = new Set(trial.design?.outPlots ?? [])
   const outByMeasure = new Map<string, Set<number>>()
-  for (const c of d.corrections ?? []) {
-    if (c.kind !== 'exclude') continue
+  for (const c of activeExclusions(d.corrections ?? [])) {
     if (!c.measure) out.add(c.plot)
     else {
       const keys = c.measure === 'plot_weight_kg' ? [c.measure, 'yield_t_ha'] : [c.measure]

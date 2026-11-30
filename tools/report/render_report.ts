@@ -2,7 +2,7 @@
  *   npx tsx tools/report/render_report.ts pack.json measures.json out/ [plots.json] [weather.json]
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { trialReportHtml, treatmentStats, anovaFor, type ReportData, type ReportCorrection } from '../../portal/src/lib/report'
+import { trialReportHtml, treatmentStats, anovaFor, activeExclusions, type ReportData, type ReportCorrection } from '../../portal/src/lib/report'
 import { documentHtml } from '../../portal/src/lib/printouts'
 import { deriveYield } from '../../portal/src/lib/harvest'
 import { lsdBetween } from '../../portal/src/lib/stats'
@@ -49,7 +49,7 @@ writeFileSync(`${outDir}/report.html`, html)
 writeFileSync(`${outDir}/tiles.txt`, [...new Set([...html.matchAll(/src="(https:\/\/server\.arcgisonline\.com[^"]+)"/g)].map((m) => m[1]))].join('\n'))
 
 // One-pager rows: yield per treatment with the same exclusions the report applies.
-const excluded = new Set<number>([...(t.design?.outPlots ?? []), ...corrections.filter((c) => c.kind === 'exclude' && (!c.measure || c.measure === 'plot_weight_kg' || c.measure === 'yield_t_ha')).map((c) => c.plot)])
+const excluded = new Set<number>([...(t.design?.outPlots ?? []), ...activeExclusions(corrections).filter((c) => !c.measure || c.measure === 'plot_weight_kg' || c.measure === 'yield_t_ha').map((c) => c.plot)])
 const st = treatmentStats(treatments, scores, 'yield_t_ha', excluded)
 const an = anovaFor(st)
 const Y = new Map(scores.filter((s) => s.measure === 'yield_t_ha').map((s) => [s.plot, Number(s.value)]))

@@ -429,7 +429,7 @@ export async function ensureHarvestRound(trialId: string, assessments: Assessmen
 export interface CorrectionRow {
   id: string
   plot: number
-  kind: 'relabel' | 'exclude' | 'value'
+  kind: 'relabel' | 'exclude' | 'value' | 'reinstate'
   original_t: number | null
   effective_t: number | null
   measure: string | null
