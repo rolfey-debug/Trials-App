@@ -6,7 +6,7 @@ select json_build_object(
  'assessments', (select json_agg(json_build_object('n',n,'timing',timing,'measures',measures,'blind',blind) order by n) from assessments where trial_id = :trial_id),
  'scores', (select json_agg(json_build_object('id',id,'assessment',assessment,'plot',plot,'measure',measure,'value',value,'note',note,'recorded_at',recorded_at)) from scores where trial_id = :trial_id),
  'corrections', (select json_agg(json_build_object('plot',plot,'kind',kind,'measure',measure,'old_value',old_value,'new_value',new_value,'reason',reason,'made_at',made_at)) from corrections where trial_id = :trial_id),
- 'operations', (select json_agg(row_to_json(o)) from operations o where trial_id = :trial_id),
+ 'operations', (select json_agg(row_to_json(o)) from operations o where trial_id = :trial_id and coalesce(o.detail->>'void','false') <> 'true'),
  'photos', (select json_object_agg(plot, n) from (select plot, count(*) n from photos where trial_id = :trial_id group by plot) p)
 )::text;
 
