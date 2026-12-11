@@ -165,6 +165,15 @@ check('export menu lists ARM format', await page.locator('text=ARM study definit
 await page.click('text=ARM study definition')
 await shot('8-documents')
 
+// 8b. Live screens signed out must show their sign-in prompt, not blank the
+// portal (Results once broke React's hook order on this path)
+for (const [item, prompt] of [['Results', 'Sign in (bottom left) to see live results.'], ['Harvest', 'Sign in'], ['Plans & signs', 'Sign in']]) {
+  await page.click(`div:text-is("${item}")`)
+  await page.waitForTimeout(400)
+  check(`${item} signed out shows its prompt`, (await page.locator(`text=${prompt}`).count()) >= 1)
+}
+check('no page errors after the signed-out screens', errors.length === 0)
+
 // 9. Trial map — the Map nav item is the live site map (sign-in needed); the
 // prototype plot map with the demo imagery layers is reached from its link
 // or directly by screen.

@@ -126,18 +126,47 @@ export interface MixInput {
   plots: number
   /** Extra mixed beyond the plots, as a fraction (0.3 = 30 %). */
   overage: number
+  /** A batch volume set by hand (a round number is easier to measure out);
+   * product amounts then follow the batch's area at the water rate. */
+  batchL?: number | null
 }
 
 export interface MixResult {
   perPlotMl: number
   batchL: number
   batchHa: number
+  /** true when batchL came from the hand-set volume, not the plot maths */
+  fixed: boolean
+  /** overage the fixed batch actually gives over the plots, as a fraction */
+  overage: number
 }
 
 export function batchFor(i: MixInput): MixResult {
   const perPlotMl = (i.waterRateLPerHa * i.plotAreaM2) / 10
+  const needMl = perPlotMl * i.plots
+  if (i.batchL && i.batchL > 0) {
+    const batchL = Math.round(i.batchL * 1000) / 1000
+    return { perPlotMl, batchL, batchHa: batchL / i.waterRateLPerHa, fixed: true, overage: needMl ? (batchL * 1000) / needMl - 1 : 0 }
+  }
   const batchHa = (i.plotAreaM2 * i.plots * (1 + i.overage)) / 10000
-  return { perPlotMl, batchHa, batchL: Math.round(perPlotMl * i.plots * (1 + i.overage)) / 1000 }
+  return { perPlotMl, batchHa, batchL: Math.round(needMl * (1 + i.overage)) / 1000, fixed: false, overage: i.overage }
+}
+
+/** The hand-set batch scaled to a treatment with a different plot count
+ * (an extra plot sprayed, a spare brought in), to the nearest 0.1 L. */
+export function scaledBatchL(batchL: number, plots: number, standardPlots: number): number {
+  if (!standardPlots || plots === standardPlots) return batchL
+  return Math.round((batchL * plots) / standardPlots * 10) / 10
+}
+
+/** The plot count most treatments spray — the one the hand-set batch is for. */
+export function standardPlotCount(counts: number[]): number {
+  const tally = new Map<number, number>()
+  for (const c of counts) tally.set(c, (tally.get(c) ?? 0) + 1)
+  let best = 0
+  let n = 0
+  for (const [c, k] of tally) if (k > n || (k === n && c > best)) (best = c), (n = k)
+  return best
 }
 
 /** Product in the batch for one line, in a sensible unit. */
@@ -266,6 +295,8 @@ export interface SprayOpts {
   timing: string
   waterRateLPerHa: number
   overage: number
+  /** Batch volume set by hand for the standard plot count; null = from the plot maths. */
+  batchL?: number | null
 }
 
 export function sprayPlanHtml(d: PlanData, o: SprayOpts): string {
@@ -273,11 +304,13 @@ export function sprayPlanHtml(d: PlanData, o: SprayOpts): string {
   const area = trial.design?.plot?.areaM2 ?? 24
   const sprayed = treatments.filter((t) => treatmentLines(t).some((l) => l.timing === o.timing))
   const unsprayed = treatments.filter((t) => !sprayed.includes(t))
+  const stdPlots = standardPlotCount(sprayed.map((t) => (t.components?.plots ?? []).length))
   const rows = sprayed
     .map((t) => {
       const lines = treatmentLines(t).filter((l) => l.timing === o.timing)
       const plots = t.components?.plots ?? []
-      const b = batchFor({ waterRateLPerHa: o.waterRateLPerHa, plotAreaM2: area, plots: plots.length, overage: o.overage })
+      const fixed = o.batchL ? scaledBatchL(o.batchL, plots.length, stdPlots) : null
+      const b = batchFor({ waterRateLPerHa: o.waterRateLPerHa, plotAreaM2: area, plots: plots.length, overage: o.overage, batchL: fixed })
       return `<tr>
         <td class="mono"><b>T${t.n}</b></td>
         <td><b>${esc(t.name)}</b><br><span class="mono muted">${plots.join(' ')}</span></td>
@@ -295,7 +328,7 @@ export function sprayPlanHtml(d: PlanData, o: SprayOpts): string {
   <div class="kv">
     <b>Due</b><span>${esc(trial.spraying?.timings?.[o.timing]?.due ?? '—')}</span>
     <b>Water rate</b><span>${fmt(o.waterRateLPerHa, 0)} L/ha · ${fmt(perPlot, 0)} mL per ${area} m² plot</span>
-    <b>Batches</b><span>one per treatment, ${Math.round(o.overage * 100)}% over the plots sprayed (rinse, priming, overlap)</span>
+    <b>Batches</b><span>${o.batchL ? `${fmt(o.batchL, 2)} L per treatment, set in the office for ${stdPlots} plots (${Math.round(batchFor({ waterRateLPerHa: o.waterRateLPerHa, plotAreaM2: area, plots: stdPlots, overage: 0, batchL: o.batchL }).overage * 100)}% over the plots sprayed); a treatment with more or fewer plots is scaled to the nearest 0.1 L` : `one per treatment, ${Math.round(o.overage * 100)}% over the plots sprayed (rinse, priming, overlap)`}</span>
     <b>Order</b><span>Water first, then products in the order listed, adjuvant last. Agitate between plots. Triple rinse between treatments.</span>
   </div>
   <h2>Mixing</h2>

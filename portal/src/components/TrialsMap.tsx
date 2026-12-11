@@ -281,7 +281,7 @@ export default function TrialsMap({ trials }: { trials: LiveTrial[] }) {
         </div>
       ) : (
         <div style={{ padding: '9px 18px', borderTop: '1px solid #EDEEED', fontSize: 10.5, color: '#8A8C8A' }}>
-          Tap a pin for the trials at that site · pins with a number hold several trials · neutral ground until a Maps API key connects satellite imagery
+          Tap a pin for the trials at that site · pins with a number hold several trials
         </div>
       )}
     </div>

@@ -1,6 +1,6 @@
 /** Printouts: treatment-line parsing across record shapes, mixing maths,
  * serpentine walk order and the HTML carrying the right facts. */
-import { agreementHtml, assessmentSheetHtml, batchFor, growerInfoHtml, harvestDayRecordHtml, harvestLabelsHtml, harvestRecordHtml, sampleRegisterHtml, whsPackHtml, normaliseUnit, plotSignsHtml, productInBatch, serpentine, sprayPlanHtml, timingsOf, treatmentLines, trialPlanHtml, type PlanData } from '../portal/src/lib/printouts'
+import { agreementHtml, assessmentSheetHtml, batchFor, growerInfoHtml, scaledBatchL, standardPlotCount, harvestDayRecordHtml, harvestLabelsHtml, harvestRecordHtml, sampleRegisterHtml, whsPackHtml, normaliseUnit, plotSignsHtml, productInBatch, serpentine, sprayPlanHtml, timingsOf, treatmentLines, trialPlanHtml, type PlanData } from '../portal/src/lib/printouts'
 import type { LiveTrial, MeasureDef, TreatmentRow } from '../portal/src/lib/db'
 
 let passed = 0
@@ -69,6 +69,19 @@ const plan = trialPlanHtml(d)
 check('plan escapes the name', plan.includes('Test Trial &lt;2027&gt;') && !plan.includes('<2027>'))
 check('plan lists treatments, EPPO code and notes', plan.includes('Prosaro 420 SC') && plan.includes('PUCCST') && plan.includes('note one') && plan.includes('G. Hamilton'))
 check('plan grid has 9 cells', (plan.match(/class="cell"/g) ?? []).length === 9)
+// a hand-set batch: product follows the batch's area, overage is reported
+const fixed = batchFor({ waterRateLPerHa: 100, plotAreaM2: 24, plots: 6, overage: 0.3, batchL: 1.9 })
+check('fixed batch keeps the hand-set volume', fixed.batchL === 1.9 && fixed.fixed)
+check('fixed batch area = L ÷ L/ha', Math.abs(fixed.batchHa - 0.019) < 1e-9)
+check('fixed batch reports its real overage (1.9 L over 1.44 L needed ≈ 32%)', Math.abs(fixed.overage - (1.9 / 1.44 - 1)) < 1e-9)
+check('product in a fixed batch: 1.5 L/ha → 28.5 mL', Math.abs(productInBatch({ timing: 'A', product: 'x', rate: 1.5, unit: 'L/ha' }, fixed)!.amount - 28.5) < 1e-9)
+check('plot maths unchanged when no batch is set', !batchFor({ waterRateLPerHa: 100, plotAreaM2: 24, plots: 6, overage: 0.3, batchL: null }).fixed)
+check('scaledBatchL: same plot count keeps the batch', scaledBatchL(1.9, 6, 6) === 1.9)
+check('scaledBatchL: an extra plot scales to the nearest 0.1 L', scaledBatchL(1.9, 7, 6) === 2.2)
+check('standardPlotCount: the common count wins', standardPlotCount([6, 6, 7, 6, 5]) === 6 && standardPlotCount([]) === 0)
+const sprayFixed = sprayPlanHtml(d, { timing: 'B', waterRateLPerHa: 100, overage: 0.3, batchL: 1.9 })
+check('spray plan prints the hand-set batch and says so', sprayFixed.includes('1.9 L') && sprayFixed.includes('set in the office'))
+
 const spray = sprayPlanHtml(d, { timing: 'B', waterRateLPerHa: 100, overage: 0.3 })
 check('spray plan B lists both sprayed treatments and not the untreated', spray.includes('Soprano 500') && spray.includes('Aviator Xpro') && spray.includes('Not sprayed at B: T1 Untreated'))
 check('spray plan B amount for Soprano 125 mL/ha over 2 plots + 30%', spray.includes('0.78 mL'))

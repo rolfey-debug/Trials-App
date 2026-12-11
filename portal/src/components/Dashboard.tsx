@@ -28,7 +28,12 @@ const field: React.CSSProperties = { width: '100%', padding: '8px 10px', fontSiz
 const lbl: React.CSSProperties = { fontSize: 10, fontWeight: 800, letterSpacing: '.1em', color: '#8A8C8A', margin: '10px 0 4px' }
 
 function EditModal({ trial, token, onDone }: { trial: LiveTrial; token: string; onDone: (changed: boolean) => void }) {
-  const { nav } = useApp()
+  const { nav, pickTrial } = useApp()
+  const go = (screen: 'results' | 'harvest' | 'outputs' | 'planner') => {
+    pickTrial({ id: trial.id, name: trial.name })
+    onDone(false)
+    nav(screen)
+  }
   const [f, setF] = useState<TrialPatch>({
     name: trial.name, season: trial.season, status: trial.status, crop: trial.crop,
     variety: trial.variety, sown_date: trial.sown_date, aim: trial.aim,
@@ -59,6 +64,20 @@ function EditModal({ trial, token, onDone }: { trial: LiveTrial; token: string; 
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
           <div style={{ fontSize: 16, fontWeight: 800, color: '#141414', flex: 1 }}>Edit trial</div>
           <div onClick={() => onDone(false)} className="hv-close" style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 7, fontSize: 16, color: '#8A8C8A', cursor: 'pointer' }}>×</div>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+          {(
+            [
+              ['results', 'Results'],
+              ['harvest', 'Harvest'],
+              ['outputs', 'Plans & signs'],
+              ['planner', 'Site planner'],
+            ] as Array<['results' | 'harvest' | 'outputs' | 'planner', string]>
+          ).map(([k, l]) => (
+            <span key={k} onClick={() => go(k)} style={{ fontSize: 12, fontWeight: 700, color: '#00623C', background: '#E3F1EA', padding: '5px 10px', borderRadius: 999, cursor: 'pointer' }}>
+              {l} ›
+            </span>
+          ))}
         </div>
         <div style={lbl}>NAME</div>
         <input value={f.name ?? ''} onChange={(e) => setF({ ...f, name: e.target.value })} style={field} />
@@ -146,6 +165,14 @@ export default function Dashboard() {
   }, [])
 
   const isLive = !!token && live !== null
+  /** Seasons present in the database, newest first; the filter follows the
+   * data instead of a fixed list, and lands on the latest season when the
+   * saved choice has no trials. */
+  const seasons = [...new Set((live ?? []).map((t) => t.season).filter((x): x is number => x != null))].sort((a, b) => b - a)
+  useEffect(() => {
+    if (!isLive || !seasons.length || s.season === 'All') return
+    if (!seasons.some((y) => `W${y}` === s.season)) set({ season: `W${seasons[0]}` })
+  }, [isLive, seasons.join(','), s.season]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- live rows -----------------------------------------------------------
   const q = s.q.toLowerCase()
@@ -173,7 +200,7 @@ export default function Dashboard() {
   const phones = syncs ? (syncs.phones ? `${syncs.phones} phone${syncs.phones === 1 ? '' : 's'} synced this week · last push ${ago(syncs.lastPush)}` : 'no phone has synced this week') : null
   const sub = isLive
     ? `${liveRows.length} of ${(live ?? []).length} trials · live from the office database${phones ? ` · ${phones}` : ''}`
-    : `${demoRows.length} of ${DASH_TRIALS.length} trials · demo data`
+    : !checked ? 'Loading…' : token ? 'Live trials could not be loaded' : `${demoRows.length} of ${DASH_TRIALS.length} trials · demo data`
 
   const grid = 'minmax(0,2.1fr) minmax(0,1.05fr) 88px 104px minmax(0,1.5fr) 64px 96px'
 
@@ -196,6 +223,13 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {!checked && <div style={{ fontSize: 12.5, color: '#8A8C8A', margin: '6px 0 14px' }}>Loading trials…</div>}
+      {checked && token && live === null && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#FBEDE8', border: '1px solid #F0C9BC', borderRadius: 9, padding: '9px 14px', marginBottom: 14, fontSize: 12.5, color: '#A93414' }}>
+          <b>Couldn’t load the trials.</b> Check the connection, then
+          <span onClick={() => { setChecked(false); void reload() }} style={{ fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>try again</span>.
+        </div>
+      )}
       {checked && !token && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#F6EBD8', border: '1px solid #E8D5B5', borderRadius: 9, padding: '9px 14px', marginBottom: 14, fontSize: 12.5, color: '#9C6212' }}>
           <b>Demo data.</b> Sign in (bottom of the sidebar) to load and edit the real trials.
@@ -223,9 +257,9 @@ export default function Dashboard() {
         <div style={{ flex: 1 }} />
         <select value={s.season} onChange={(e) => set({ season: e.target.value })} style={{ padding: '8px 10px', fontSize: 12.5, fontWeight: 700, color: '#141414', border: '1px solid #E4E4E6', borderRadius: 8, background: '#fff', outline: 'none' }}>
           <option value="All">All seasons</option>
-          <option value="W2027">Winter 2027</option>
-          <option value="W2026">Winter 2026</option>
-          <option value="W2025">Winter 2025</option>
+          {(isLive ? seasons : [2027, 2026, 2025]).map((y) => (
+            <option key={y} value={`W${y}`}>Winter {y}</option>
+          ))}
         </select>
       </div>
 
@@ -287,7 +321,7 @@ export default function Dashboard() {
             )
           })}
 
-        {!isLive &&
+        {checked && !token &&
           demoRows.map((t) => {
             const c = STATUS_CHIP[t.status]
             return (

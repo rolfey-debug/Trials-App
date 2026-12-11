@@ -19,7 +19,8 @@ export default function App() {
   return (
     <div style={{ display: 'flex', height: '100vh', minHeight: 620, overflow: 'hidden', background: '#F4F5F4' }}>
       <Sidebar />
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', overflow: 'hidden' }}>
+      {/* keyed on the session so signing in or out reloads whatever screen is open */}
+      <div key={s.sessionRev} style={{ flex: 1, minWidth: 0, display: 'flex', overflow: 'hidden' }}>
         {s.screen === 'trials' && <Dashboard />}
         {s.screen === 'wizard' && <Wizard />}
         {s.screen === 'builder' && <TrialBuilder />}

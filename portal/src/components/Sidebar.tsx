@@ -156,6 +156,7 @@ function nameFromEmail(email: string): string {
 }
 
 function UserChip() {
+  const { set } = useApp()
   const [email, setEmail] = useState<string | null>(sessionEmail())
   const [open, setOpen] = useState(false)
   const [formEmail, setFormEmail] = useState('')
@@ -182,6 +183,7 @@ function UserChip() {
       setEmail(res.session.email)
       setOpen(false)
       setFormPw('')
+      set((p) => ({ sessionRev: p.sessionRev + 1 }))
     } else if (res.mode === 'bad-credentials') {
       setErr('Wrong password, or no account — accounts are created by an admin.')
     } else {
@@ -196,6 +198,7 @@ function UserChip() {
       /* private mode */
     }
     setEmail(null)
+    set((p) => ({ sessionRev: p.sessionRev + 1, trialId: null, curTrialName: null }))
   }
 
   if (!email) {
@@ -254,6 +257,27 @@ function UserChip() {
   )
 }
 
+/** Marks the prototype screens that still run on fixture data. */
+const Demo = () => (
+  <span title="Prototype screen on demo data — the live trials are under Trials, Results and Plans & signs" style={{ marginLeft: 'auto', fontSize: 9, fontWeight: 800, letterSpacing: '.08em', color: '#8A8C8A' }}>DEMO</span>
+)
+
+/** The trial the screens are open on, with a way to let it go. */
+function CurrentTrial() {
+  const { s, pickTrial } = useApp()
+  if (!s.trialId) return null
+  return (
+    <div style={{ margin: '0 10px 8px', padding: '8px 10px', borderRadius: 8, background: '#F7FAF8', border: '1px solid #BCDCCB' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: '.12em', color: '#00623C', flex: 1 }}>WORKING ON</div>
+        <span onClick={() => pickTrial(null)} title="Let the screens choose their own trial again" style={{ fontSize: 14, color: '#8A8C8A', cursor: 'pointer', lineHeight: 1, padding: '4px 6px', margin: '-4px -6px' }}>×</span>
+      </div>
+      <div style={{ fontSize: 12, fontWeight: 700, color: '#141414', marginTop: 2, lineHeight: 1.3 }}>{s.curTrialName}</div>
+      <div style={{ fontSize: 10.5, color: '#6B6D6B', marginTop: 2 }}>Results, Harvest, Plans &amp; signs and the Site planner open on it.</div>
+    </div>
+  )
+}
+
 export default function Sidebar() {
   const { s, nav } = useApp()
   return (
@@ -264,6 +288,7 @@ export default function Sidebar() {
         <BackendChip />
       </div>
       <div style={{ height: 1, background: '#EDEEED', margin: '0 18px 10px' }} />
+      <CurrentTrial />
       <NavItem active={s.screen === 'trials' || s.screen === 'review'} onClick={() => nav('trials')} icon={icons.trials}>
         Trials
       </NavItem>
@@ -273,10 +298,10 @@ export default function Sidebar() {
       <NavItem active={s.screen === 'results'} onClick={() => nav('results')} icon={icons.results}>
         Results
       </NavItem>
-      <NavItem active={s.screen === 'harvest'} onClick={() => nav('harvest')} icon={icons.results}>
+      <NavItem active={s.screen === 'harvest'} onClick={() => nav('harvest')} icon={icons.reports}>
         Harvest
       </NavItem>
-      <NavItem active={s.screen === 'map'} onClick={() => nav('map')} icon={icons.map}>
+      <NavItem active={s.screen === 'map' || s.screen === 'plotmap'} onClick={() => nav('map')} icon={icons.map}>
         Map
       </NavItem>
       <NavItem active={s.screen === 'planner'} onClick={() => nav('planner')} icon={icons.planner}>
@@ -285,20 +310,17 @@ export default function Sidebar() {
       <NavItem active={s.screen === 'outputs'} onClick={() => nav('outputs')} icon={icons.outputs}>
         Plans &amp; signs
       </NavItem>
-      <NavItem active={s.screen === 'wizard' && s.picker} onClick={() => nav('wizard', { step: 'treatments', picker: true })} icon={icons.products}>
-        Products
+      <NavItem active={s.screen === 'wizard'} onClick={() => nav('wizard', { step: 'treatments', picker: true })} icon={icons.products}>
+        Products <Demo />
       </NavItem>
       <NavItem active={s.screen === 'docs'} onClick={() => nav('docs')} icon={icons.docs}>
-        Documents
+        Documents <Demo />
       </NavItem>
       <NavItem active={s.screen === 'audit'} onClick={() => nav('audit')} icon={icons.audit}>
         Audit log
       </NavItem>
-      <div title="Not in this mockup" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '2px 10px', padding: '9px 10px', borderRadius: 8, fontSize: 13.5, fontWeight: 700, color: '#B8BAB8' }}>
-        {icons.reports}Reports
-      </div>
-      <div title="Not in this mockup" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '2px 10px', padding: '9px 10px', borderRadius: 8, fontSize: 13.5, fontWeight: 700, color: '#B8BAB8' }}>
-        {icons.team}Team
+      <div title="People and roles come with the roles migration — not built yet" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '2px 10px', padding: '9px 10px', borderRadius: 8, fontSize: 13.5, fontWeight: 700, color: '#B8BAB8' }}>
+        {icons.team}Team <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: '.08em', marginLeft: 'auto' }}>SOON</span>
       </div>
       <div style={{ marginTop: 'auto' }}>
         <div style={{ padding: '12px 18px 0', borderTop: '1px solid #EDEEED' }}>

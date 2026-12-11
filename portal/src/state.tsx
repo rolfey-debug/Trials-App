@@ -44,6 +44,12 @@ export interface AppState {
   droneOp: number
   /** Trial opened for editing in the builder; null means a new trial. */
   editTrialId: string | null
+  /** The trial being worked on: Results, Harvest, Plans & signs and the Site
+   * planner all open on it, so switching screens keeps the same trial. */
+  trialId: string | null
+  curTrialName: string | null
+  /** Bumps on sign-in and sign-out so every screen reloads with the new session. */
+  sessionRev: number
 }
 
 const initial: AppState = {
@@ -84,6 +90,9 @@ const initial: AppState = {
   drone: 'NDVI',
   droneOp: 65,
   editTrialId: null,
+  trialId: null,
+  curTrialName: null,
+  sessionRev: 0,
 }
 
 export interface Store {
@@ -91,7 +100,12 @@ export interface Store {
   set: (patch: Partial<AppState> | ((prev: AppState) => Partial<AppState>)) => void
   nav: (screen: Screen, more?: Partial<AppState>) => void
   allT: () => Treatment[]
+  /** Make a trial the one the screens open on (null clears it). */
+  pickTrial: (trial: { id: string; name: string } | null) => void
 }
+
+/** A screen with unsaved work installs a check here; nav() asks before leaving. */
+export const navGuard: { check: null | (() => boolean) } = { check: null }
 
 const Ctx = createContext<Store | null>(null)
 
@@ -103,7 +117,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return {
       s,
       set,
-      nav: (screen, more) => set({ screen, picker: false, expMenu: false, ...more }),
+      nav: (screen, more) => {
+        if (navGuard.check && !navGuard.check()) return
+        navGuard.check = null
+        set({ screen, picker: false, expMenu: false, ...more })
+      },
+      pickTrial: (t) => set({ trialId: t?.id ?? null, curTrialName: t?.name ?? null }),
       allT: () =>
         BASE_TREATMENTS.concat(
           s.extras.map((e) => ({
