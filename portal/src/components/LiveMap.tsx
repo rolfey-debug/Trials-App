@@ -6,7 +6,8 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { loadLiveTrials, loadScores, loadTreatments, loadTrialPhotos, portalToken, saveMachineScores, type LiveTrial } from '../lib/db'
+import { loadLiveTrials, loadPlots, loadScores, loadTreatments, loadTrialPhotos, portalToken, saveMachineScores, type LiveTrial } from '../lib/db'
+import { ringFromGeoJson } from '../../../shared/geometry'
 import { fitGrid, type GridFit } from '../lib/geofit'
 import { parseOrtho, sampleMean, type Ortho } from '../lib/ortho'
 import { rampColor } from './Results'
@@ -16,7 +17,11 @@ const GREEN = '#007749'
 
 interface TrialGrid {
   trial: LiveTrial
-  fit: GridFit
+  /** plot polygon (lat/lng corners) per plot number: the stored plots from
+   * the site planner or the pegged corners when there are any, else a grid
+   * fitted to the plot photos' GPS */
+  cells: Map<number, Array<[number, number]>>
+  source: 'stored' | 'photos'
   values: Map<number, Record<string, number>>
   trtName: Map<number, string>
   measures: string[]
@@ -30,6 +35,7 @@ export default function LiveMap() {
   const [state, setState] = useState<'loading' | 'ready' | 'signedout'>('loading')
   const [trials, setTrials] = useState<LiveTrial[]>([])
   const [grids, setGrids] = useState<TrialGrid[]>([])
+  const [gridMsg, setGridMsg] = useState('')
   const [gMeasure, setGMeasure] = useState<string | null>(null)
   const [ortho, setOrtho] = useState<{ o: Ortho; name: string } | null>(null)
   const [orthoMsg, setOrthoMsg] = useState('')
@@ -49,29 +55,56 @@ export default function LiveMap() {
       setTrials(t ?? [])
       setState('ready')
 
-      // fit each trial's plot grid from its GPS-tagged photos
-      const found: TrialGrid[] = []
-      for (const trial of t ?? []) {
-        if (!trial.scores) continue
-        const photos = await loadTrialPhotos(trial.id, token)
-        const pts = (photos ?? [])
-          .filter((p) => p.meta?.lat != null && p.meta?.lng != null)
-          .map((p) => ({ lat: p.meta!.lat!, lng: p.meta!.lng!, row: Math.floor(p.plot / 100), pos: p.plot % 100 }))
-        const fit = fitGrid(pts)
-        if (!fit) continue
-        const [sc, trts] = await Promise.all([loadScores(trial.id, token), loadTreatments(trial.id, token)])
-        const values = new Map<number, Record<string, number>>()
-        for (const s of sc ?? []) {
-          const v = values.get(s.plot) ?? {}
-          v[s.measure] = Number(s.value)
-          values.set(s.plot, v)
-        }
-        const trtName = new Map<number, string>()
-        for (const tr of trts ?? []) for (const pl of tr.components?.plots ?? []) trtName.set(pl, `T${tr.n} ${tr.name}`)
-        const measures = [...new Set((sc ?? []).map((s) => s.measure))].sort()
-        found.push({ trial, fit, values, trtName, measures })
-      }
+      // each trial's plot polygons: stored plots first (site planner block
+      // or the phone's pegged corners), else a grid fitted to the plot
+      // photos' GPS. Active trials only, fetched in parallel.
+      setGridMsg('Loading plot grids…')
+      const candidates = (t ?? []).filter((x) => x.status === 'active' || x.scores > 0)
+      const found = (
+        await Promise.all(
+          candidates.map(async (trial): Promise<TrialGrid | null> => {
+            const cells = new Map<number, Array<[number, number]>>()
+            let source: TrialGrid['source'] = 'stored'
+            let fit: GridFit | null = null
+            const stored = (await loadPlots(trial.id, token)) ?? []
+            for (const p of stored) {
+              if (p.kind !== 'plot' && p.kind !== 'strip') continue
+              const ring = ringFromGeoJson(p.geojson)
+              if (ring.length >= 4) cells.set(p.plot, ring.slice(0, 4).map((q) => [q.lat, q.lng] as [number, number]))
+            }
+            if (!cells.size) {
+              if (!trial.scores) return null
+              const photos = await loadTrialPhotos(trial.id, token)
+              const pts = (photos ?? [])
+                .filter((p) => p.meta?.lat != null && p.meta?.lng != null)
+                .map((p) => ({ lat: p.meta!.lat!, lng: p.meta!.lng!, row: Math.floor(p.plot / 100), pos: p.plot % 100 }))
+              fit = fitGrid(pts)
+              if (!fit) return null
+              source = 'photos'
+              for (const p of new Set((photos ?? []).map((x) => x.plot))) cells.set(p, fit.cell(Math.floor(p / 100), p % 100))
+            }
+            const [sc, trts] = await Promise.all([loadScores(trial.id, token), loadTreatments(trial.id, token)])
+            const values = new Map<number, Record<string, number>>()
+            for (const s of sc ?? []) {
+              const v = values.get(s.plot) ?? {}
+              v[s.measure] = Number(s.value)
+              values.set(s.plot, v)
+            }
+            const trtName = new Map<number, string>()
+            for (const tr of trts ?? []) {
+              for (const pl of tr.components?.plots ?? []) {
+                trtName.set(pl, `T${tr.n} ${tr.name}`)
+                // a photo-fitted grid covers every allocated plot, not only the photographed ones
+                if (fit && !cells.has(pl)) cells.set(pl, fit.cell(Math.floor(pl / 100), pl % 100))
+              }
+            }
+            const measures = [...new Set((sc ?? []).map((s) => s.measure))].sort()
+            return { trial, cells, source, values, trtName, measures }
+          })
+        )
+      ).filter((g): g is TrialGrid => !!g)
       setGrids(found)
+      setGridMsg(found.length ? '' : 'No trial has stored plots or a photo-fitted grid yet')
       if (found.length) setGMeasure(found[0].measures.includes('dmg_f1') ? 'dmg_f1' : found[0].measures[0] ?? null)
     })()
   }, [])
@@ -145,34 +178,32 @@ export default function LiveMap() {
     const layer = gridLayerRef.current
     if (!layer || !mapRef.current) return
     layer.clearLayers()
-    if (!gMeasure) return
     // first fit: frame the trial itself, not the site pin
     if (grids.length && !didFitGrid.current) {
       didFitGrid.current = true
-      const all: L.LatLngExpression[] = grids.flatMap((g) =>
-        [...new Set([...g.values.keys(), ...g.trtName.keys()])].flatMap((plot) => g.fit.cell(Math.floor(plot / 100), plot % 100))
-      )
+      const all: L.LatLngExpression[] = grids.flatMap((g) => [...g.cells.values()].flat())
       if (all.length) mapRef.current.fitBounds(L.latLngBounds(all).pad(0.4), { maxZoom: 18 })
     }
     for (const g of grids) {
       // ndvi comes from the loaded drone ortho; everything else from scores
       const vmap = new Map<number, number>()
-      if (gMeasure === 'ndvi') {
+      if (!gMeasure) {
+        /* outlines only: no scores yet, or nothing chosen */
+      } else if (gMeasure === 'ndvi') {
         for (const [plot, s] of ndvi.get(g.trial.id) ?? []) vmap.set(plot, Math.round(s.mean * 1000) / 1000)
       } else {
         for (const [plot, v] of g.values) if (v[gMeasure] !== undefined) vmap.set(plot, v[gMeasure])
       }
-      const plots = new Set<number>([...g.values.keys(), ...vmap.keys()])
+      const plots = new Set<number>([...g.cells.keys(), ...vmap.keys()])
       const vals = [...vmap.values()]
-      if (!vals.length) continue
-      const min = Math.min(...vals)
-      const max = Math.max(...vals)
+      const min = vals.length ? Math.min(...vals) : 0
+      const max = vals.length ? Math.max(...vals) : 0
       for (const plot of plots) {
+        const cell = g.cells.get(plot)
+        if (!cell || cell.length < 3) continue
         const val = vmap.get(plot)
-        const row = Math.floor(plot / 100)
-        const pos = plot % 100
-        const ramp = gMeasure === 'ndvi' ? 'pgreen' : gMeasure // ndvi reads green-is-good
-        const poly = L.polygon(g.fit.cell(row, pos), {
+        const ramp = gMeasure === 'ndvi' ? 'pgreen' : gMeasure ?? 'pgreen' // ndvi reads green-is-good
+        const poly = L.polygon(cell, {
           color: '#ffffff',
           weight: 1,
           fillColor: val === undefined ? '#9aa09a' : rampColor(ramp, max === min ? 0.5 : (val - min) / (max - min)),
@@ -227,15 +258,16 @@ export default function LiveMap() {
     const all = new Map<string, Map<number, { mean: number; pixels: number }>>()
     for (const g of grids) {
       const per = new Map<number, { mean: number; pixels: number }>()
-      for (const plot of new Set<number>([...g.values.keys(), ...g.trtName.keys()])) {
-        const s = sampleMean(ortho.o, g.fit.cell(Math.floor(plot / 100), plot % 100))
+      for (const [plot, cell] of g.cells) {
+        if (cell.length < 3) continue
+        const s = sampleMean(ortho.o, cell)
         if (s) per.set(plot, s)
       }
       if (per.size) all.set(g.trial.id, per)
     }
     setNdvi(all)
     const n = [...all.values()].reduce((a, m) => a + m.size, 0)
-    setOrthoMsg(n ? `${n} plots sampled from ${ortho.name}` : `${ortho.name} loaded — no fitted plot grid falls inside it`)
+    setOrthoMsg(n ? `${n} plots sampled from ${ortho.name}` : `${ortho.name} loaded — no stored or photo-fitted plot grid falls inside it`)
     if (n) setGMeasure('ndvi')
   }, [ortho, grids])
 
@@ -288,16 +320,17 @@ export default function LiveMap() {
           Plot layout (schematic) →
         </span>
       </div>
+      {gridMsg && grids.length === 0 && <div style={{ padding: '0 22px 10px', fontSize: 11.5, color: '#8A8C8A' }}>{gridMsg}</div>}
       {grids.length > 0 && (
         <div style={{ padding: '0 22px 10px', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '.1em', color: '#8A8C8A' }}>PLOT GRID FROM PHOTO GPS</span>
+          <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '.1em', color: '#8A8C8A' }}>PLOT GRIDS</span>
           {[...new Set([...grids.flatMap((g) => g.measures), ...(ndvi.size ? ['ndvi'] : [])])].sort().map((m) => (
             <span key={m} onClick={() => setGMeasure(m)} style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 10px', borderRadius: 99, cursor: 'pointer', border: `1.5px solid ${gMeasure === m ? GREEN : '#E4E4E6'}`, color: gMeasure === m ? GREEN : '#3E403E', background: gMeasure === m ? '#E3F1EA' : '#fff' }}>
               {m}
             </span>
           ))}
           <span style={{ fontSize: 11, color: '#8A8C8A' }}>
-            {grids.map((g) => `${g.trial.name.split('—')[0].trim()}: ${g.fit.points} photos, ±${g.fit.rmsM.toFixed(1)} m`).join(' · ')}
+            {grids.map((g) => `${g.trial.name.split('—')[0].trim()}: ${g.cells.size} plots ${g.source === 'stored' ? 'from the site planner or pegged corners' : 'fitted to photo GPS'}`).join(' · ')}
           </span>
         </div>
       )}
