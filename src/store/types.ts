@@ -5,6 +5,7 @@ export type Role = 'admin' | 'team' | 'grower' | 'rep'
 export type Screen =
   | 'login'
   | 'home'
+  | 'account'
   | 'assess'
   | 'map'
   | 'spray'
@@ -16,6 +17,8 @@ export type Screen =
   | 'team'
   | 'reports'
   | 'walk'
+  | 'guide'
+  | 'base'
 
 export interface Treatment {
   n: number
@@ -26,7 +29,9 @@ export interface Treatment {
   plots: number[]
 }
 
-export type MeasureDef = [key: string, label: string, unit: string]
+/** Optional 4th element: decimal places the keypad enters as fixed point
+ * (bucket weight 2, grain moisture 1). LAI is always 1. */
+export type MeasureDef = [key: string, label: string, unit: string, decimals?: number]
 
 export interface MeasureLib {
   disease: MeasureDef[]
@@ -65,6 +70,24 @@ export interface TrialDoc {
   conditionsRecordA?: Record<string, string | number>
   /** Operational notes carried from the source workbook (mixing caveats etc.). */
   notes?: string[]
+  /** The assessment plan from the office: timing and measures per round. */
+  assessments?: Array<{ n: number; timing: string; measures: string[]; blind?: boolean }>
+  /** Office plot number per phone plot id, for trials whose office plots are
+   * not numbered rep × 100 + position (strip demos where plot = strip number).
+   * The phone keeps its own ids for the grid; screens show these and sync
+   * writes them, so the office never sees a renumbered plot. */
+  plotLabels?: Record<string, number>
+  /** What each position across the grid is, for a species x herbicide matrix:
+   * position → species name, shown beside the plot number on screens. */
+  positionLabels?: Record<string, string>
+  /** Short code per position for the map cells (W, KBO, LUP …). */
+  positionCodes?: Record<string, string>
+  /** Spray timings the office planned (A, B, …); A and B when unset. */
+  timingKeys?: string[]
+  /** Documents the office filed against the trial, newest first. */
+  documents?: OfficeDocument[]
+  /** Site features from the office planner: buffers, gates, hazards. */
+  siteFeatures?: SiteFeature[]
 }
 
 export interface Score {
@@ -73,6 +96,9 @@ export interface Score {
   photoIds: string[]
   ts: number
   by: string
+  /** Per-measure plant-level readings; v[measure] holds their mean on save
+   * and the readings themselves travel in the synced note ("plants 20/25/45"). */
+  plants?: Record<string, number[]>
 }
 
 export interface Issue {
@@ -96,6 +122,8 @@ export interface PhotoMeta {
   flagged: boolean
   /** true when a real captured blob exists in IndexedDB under this id */
   stored: boolean
+  /** true once the blob has landed in the org's storage bucket */
+  uploaded?: boolean
   sizeKB?: number
   lat?: number
   lng?: number
@@ -110,6 +138,51 @@ export interface Corner extends LatLng {
   accuracy: number
 }
 
+/** A plot footprint placed in the office site planner (migration 007). */
+export interface StoredPlot {
+  pid: number
+  corners: LatLng[] // 4 corners, front-left first, clockwise
+  centre: LatLng
+}
+
+/** A spray run on one timing: what was mixed and sprayed, and the conditions
+ * record. Timing A lives in TrialState's legacy mixDone/sprDone/conditions
+ * fields; later timings sit in TrialState.sprayRuns (lib/syncRows). */
+export interface SprayRun {
+  mixDone: Record<number, string>
+  sprDone: Record<number, string>
+  conditions: Record<string, string>
+}
+
+/** A plot value taken off the record on the phone: the score row keeps the
+ * plot, the value goes to null and a correction carries the old value and
+ * the reason. Nothing is deleted. */
+export interface VoidRecord {
+  pid: number
+  measure: string
+  round: number
+  oldValue: number
+  reason: string
+  ts: number
+  by: string
+}
+
+/** A document the office filed against the trial (protocol, plan, report). */
+export interface OfficeDocument {
+  id: string
+  kind: string
+  filename: string
+  url: string | null
+}
+
+/** Something on the site map that is not a plot: buffer, gate, power line … */
+export interface SiteFeature {
+  kind: string
+  name: string | null
+  shape: 'point' | 'line' | 'polygon'
+  points: LatLng[]
+}
+
 export interface SiteInfo {
   cooperator: [string, string][]
   paddock: [string, string][]
@@ -119,6 +192,13 @@ export interface SiteInfo {
   bearingDeg?: number
   frontEdgeM?: number
   pinned: boolean
+  /** Plot polygons pulled from the office; used for GPS locating until the
+   * corners are marked on the ground, which then takes over. */
+  storedPlots?: StoredPlot[]
+  storedAt?: string
+  /** Corners as last pushed to the office (lib/syncRows.pegKey); the pegged
+   * plot polygons only travel again when the corners move. */
+  pegsPushedKey?: string
 }
 
 export interface Invite {
@@ -134,9 +214,12 @@ export interface Person {
   chip: 'ADMIN' | 'TEAM' | 'GROWER' | 'LIMITED'
 }
 
-/** Per-trial mutable state. */
+/** Per-trial mutable state. `scores` is the round being scored now;
+ * finished rounds sit in `rounds` keyed by their number and sync under it. */
 export interface TrialState {
   scores: Record<number, Score>
+  round?: number
+  rounds?: Record<number, Record<number, Score>>
   activeMeasures: string[]
   assessIdx: number
   assessField: string
@@ -147,6 +230,11 @@ export interface TrialState {
   mixDone: Record<number, string>
   sprDone: Record<number, string>
   conditions: Record<string, string>
+  /** Spray runs for timings after A, keyed by timing letter (B, C …). */
+  sprayRuns?: Record<string, SprayRun>
+  /** The timing the Spray screen is showing. */
+  sprayTiming?: string
+  voids?: VoidRecord[]
   walkI: number
   photos: PhotoMeta[]
   site: SiteInfo

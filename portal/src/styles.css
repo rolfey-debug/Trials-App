@@ -98,3 +98,11 @@ button {
   border-color: #007749 !important;
   background: #fff !important;
 }
+
+/* Trial builder, design step: plan on the left, advisor on the right while
+   there is room; under ~1500px the advisor drops below so an 18-position
+   plan gets the full width instead of scrolling. */
+.builder-design-cols { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+@media (max-width: 1500px) {
+  .builder-design-cols { grid-template-columns: minmax(0, 1fr); }
+}

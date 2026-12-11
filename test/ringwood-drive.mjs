@@ -17,10 +17,10 @@ check('home lists Ringwood trial', await page.locator('text=Ringwood (Corowa) �
 // switch to it
 await page.locator('text=Ringwood (Corowa) — Wheat Fungicide').first().click()
 await page.waitForTimeout(400)
-check('Ringwood active: 24 trts · 3 reps · 72 plots line', await page.locator('text=24 treatments · 3 reps · 72 plots · 2 × 12 m · 100 L/ha').count() === 1)
+check('Ringwood active: 24 trts · 3 reps · 77 plots line (72 + 5 crossed-out, still walked)', await page.locator('text=24 treatments · 3 reps · 77 plots · 2 × 12 m · 100 L/ha').count() === 1)
 check('App A shows pending (not sprayed)', await page.locator('text=App A — Timing per site sheet').count() === 1)
 check('App B line from doc', await page.locator('text=App B — Trts 2–21 only').count() === 1)
-check('resume shows 0 of 72', await page.locator('text=Resume Assessment 1 — 0 of 72 done').count() === 1)
+check('resume shows 0 of 77', await page.locator('text=Resume Assessment 1 — 0 of 77 done').count() === 1)
 await page.screenshot({ path: 'shots-ringwood/1-home.png' })
 
 // map
