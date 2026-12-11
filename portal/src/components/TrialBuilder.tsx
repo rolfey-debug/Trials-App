@@ -621,12 +621,12 @@ function StepDesign({ d, patch, patchDesign, planned, measures }: { d: TrialDraf
   const v = verdictStyle[advice.verdict]
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: 18, alignItems: 'start' }}>
+    <div className="builder-design-cols">
       {/* minWidth 0: a wide plan (18 positions) scrolls inside its card instead of running under the advisor */}
       <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
         <div style={card}>
           <div style={sectionLabel}>DESIGN</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8 }}>
             {(Object.keys(DESIGN_LABEL) as DesignType[]).map((k) => {
               const on = type === k
               return (
@@ -637,7 +637,7 @@ function StepDesign({ d, patch, patchDesign, planned, measures }: { d: TrialDraf
             })}
           </div>
           <div style={{ fontSize: 12.5, color: '#3E403E', marginTop: 10, lineHeight: 1.5 }}>{DESIGN_BLURB[type]}</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10, marginTop: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 10, marginTop: 14 }}>
             <div>
               <div style={sectionLabel}>REPS</div>
               <input type="number" min={1} max={8} value={type === 'Latin square' ? nTrt : d.design.reps} disabled={type === 'Demo' || type === 'Latin square'} onChange={(e) => patchDesign({ reps: Math.max(1, Math.min(8, Number(e.target.value) || 1)) })} style={{ ...inputStyle, fontFamily: MONO }} />
@@ -685,12 +685,12 @@ function StepDesign({ d, patch, patchDesign, planned, measures }: { d: TrialDraf
           )}
           <div style={{ display: 'grid', gap: 4, overflow: 'auto' }}>
             {planned.bands.map((b) => (
-              <div key={b.rep} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                <div style={{ width: 86, flex: 'none', fontSize: 10, fontWeight: 800, letterSpacing: '.08em', color: GREY }}>{b.label}</div>
+              <div key={b.rep} style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+                <div style={{ width: 64, flex: 'none', fontSize: 10, fontWeight: 800, letterSpacing: '.08em', color: GREY }}>{b.label}</div>
                 {b.cells.map((c) => {
                   const cc = cellColors(c.trt)
                   return (
-                    <div key={c.plot} title={c.trt ? `Plot ${c.plot} · T${c.trt} ${d.treatments[c.trt - 1]?.name ?? ''}` : `Plot ${c.plot} · spare`} style={{ width: 46, height: 40, flex: 'none', borderRadius: 6, background: cc.bg, color: cc.fg, border: cc.border, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.1 }}>
+                    <div key={c.plot} title={c.trt ? `Plot ${c.plot} · T${c.trt} ${d.treatments[c.trt - 1]?.name ?? ''}` : `Plot ${c.plot} · spare`} style={{ flex: '1 1 0', minWidth: 30, maxWidth: 46, height: 40, borderRadius: 6, background: cc.bg, color: cc.fg, border: cc.border, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.1, boxSizing: 'border-box' }}>
                       <div style={{ fontSize: 9.5, fontFamily: MONO, opacity: 0.8 }}>{c.plot}</div>
                       <div style={{ fontSize: 12, fontWeight: 800 }}>{c.trt ? `T${c.trt}` : 'SP'}</div>
                     </div>
