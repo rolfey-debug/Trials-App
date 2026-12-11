@@ -436,6 +436,12 @@ export async function saveOfficeScores(
   )
 }
 
+/** The trial's spraying settings (water rate, hand-set batch volume): the
+ * phone reads the same keys, so its mix checklist shows the office batch. */
+export async function saveSprayingSettings(trialId: string, spraying: LiveTrial['spraying'], patch: Partial<NonNullable<LiveTrial['spraying']>>, token: string): Promise<boolean> {
+  return update('trials', `id=eq.${trialId}`, { spraying: { ...(spraying ?? {}), ...patch } }, token)
+}
+
 /** The trial's harvest settings (cut width, harvested length, moisture
  * standard) live in design.harvest; the rest of the design is kept as is. */
 export async function saveHarvestSettings(trialId: string, design: LiveTrial['design'], harvest: NonNullable<LiveTrial['design']>['harvest'], token: string): Promise<boolean> {

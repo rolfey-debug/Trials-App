@@ -3,10 +3,10 @@
  * blank assessment sheets. Preview on the right, print (or save as PDF)
  * from the browser's dialog. */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { loadAssessments, loadLiveTrials, loadMeasureLibrary, loadOperations, loadOrgSettings, loadPeople, loadPlots, loadScores, loadSiteFeatures, loadSiteWeather, loadTreatments, loadTrialCorrections, loadTrialPhotos, markDocumentDrive, photoDataUrl, portalToken, saveOrgSettings, savePrintout, type AssessmentRow, type LiveTrial, type MeasureDef, type OperationRow, type OrgSettings, type PersonRow, type PlotRow, type PrintKind, type ScoreRow, type SiteFeatureRow, type TreatmentRow, type WeatherDay } from '../lib/db'
+import { loadAssessments, loadLiveTrials, loadMeasureLibrary, loadOperations, loadOrgSettings, loadPeople, loadPlots, loadScores, loadSiteFeatures, loadSiteWeather, loadTreatments, loadTrialCorrections, loadTrialPhotos, markDocumentDrive, photoDataUrl, portalToken, saveOrgSettings, savePrintout, saveSprayingSettings, type AssessmentRow, type LiveTrial, type MeasureDef, type OperationRow, type OrgSettings, type PersonRow, type PlotRow, type PrintKind, type ScoreRow, type SiteFeatureRow, type TreatmentRow, type WeatherDay } from '../lib/db'
 import { trialReportHtml, type ReportCorrection, type ReportPhoto } from '../lib/report'
 import { forgetDriveToken, pushPrintoutToDrive } from '../lib/gdrive'
-import { agreementHtml, assessmentSheetHtml, documentHtml, growerInfoHtml, harvestCss, harvestDayRecordHtml, harvestLabelsHtml, harvestRecordHtml, plotSignsHtml, sampleRegisterHtml, signCss, siteSignHtml, sprayPlanHtml, timingsOf, trialPlanHtml, whsPackHtml, type DocsData } from '../lib/printouts'
+import { agreementHtml, assessmentSheetHtml, documentHtml, growerInfoHtml, harvestCss, harvestDayRecordHtml, harvestLabelsHtml, harvestRecordHtml, plotSignsHtml, sampleRegisterHtml, signCss, siteSignHtml, sprayPlanHtml, timingsOf, trialPlanHtml, whsPackHtml, type DocsData, batchFor, standardPlotCount, treatmentLines } from '../lib/printouts'
 import { MONO, useApp } from '../state'
 
 const GREEN = '#007749'
@@ -30,6 +30,7 @@ const KINDS: Array<{ id: Kind; label: string; blurb: string }> = [
 ]
 
 const sectionLabel: React.CSSProperties = { fontSize: 10.5, fontWeight: 800, letterSpacing: '.11em', color: GREY, marginBottom: 6 }
+const chipBtn: React.CSSProperties = { fontSize: 11.5, fontWeight: 700, padding: '6px 9px', borderRadius: 7, border: '1px solid #D8DAD8', background: '#fff', color: '#3E403E', cursor: 'pointer', whiteSpace: 'nowrap' }
 const inputStyle: React.CSSProperties = { width: '100%', padding: '8px 11px', fontSize: 13, fontWeight: 600, border: '1px solid #D8DAD8', borderRadius: 8, outline: 'none', color: INK, background: '#fff', boxSizing: 'border-box' }
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${HAIR}`, borderRadius: 12, padding: '14px 16px' }
 
@@ -67,6 +68,15 @@ export default function Outputs() {
   const [timing, setTiming] = useState('A')
   const [water, setWater] = useState(100)
   const [overage, setOverage] = useState(30)
+  // raw text of the two numeric fields, so backspacing to empty does not snap back
+  const [waterTxt, setWaterTxt] = useState('100')
+  const [overageTxt, setOverageTxt] = useState('30')
+  /** Hand-set batch volume for the standard plot count; null = plot maths. */
+  const [batchL, setBatchL] = useState<number | null>(null)
+  const [batchTxt, setBatchTxt] = useState('')
+  const [batchSave, setBatchSave] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
+  const [trialLoading, setTrialLoading] = useState(false)
+  const [trialErr, setTrialErr] = useState('')
   const [signSize, setSignSize] = useState<'a6' | 'a5'>('a6')
   const [repOne, setRepOne] = useState(false)
   const [labelOrder, setLabelOrder] = useState<'harvester' | 'plot'>('harvester')
@@ -98,16 +108,28 @@ export default function Outputs() {
       setTrials(t ?? [])
       setMeasures(new Map((lib ?? []).map((m) => [m.key, m])))
       const first = (t ?? []).find((x) => x.id === app.trialId) ?? (t ?? []).find((x) => x.status === 'draft' || x.status === 'approved') ?? (t ?? [])[0]
-      if (first) setTrialId(first.id, t ?? [])
+      if (first) setTrialIdLocal(first.id)
       setAuth('ok')
     })()
   }, [])
 
   useEffect(() => {
     if (!trialId) return
+    // the previous trial's data must not show under the new trial's name
+    setTrts([])
+    setAssess([])
+    setScores([])
+    setOps([])
+    setCorrections([])
+    setPlots([])
+    setTrialErr('')
+    setTrialLoading(true)
     void (async () => {
       const token = await portalToken()
-      if (!token) return
+      if (!token) {
+        setTrialLoading(false)
+        return
+      }
       const siteId = trials.find((x) => x.id === trialId)?.site_id ?? null
       const [tr, as, fe, sc, wx, op, co, ph, pl] = await Promise.all([
         loadTreatments(trialId, token), loadAssessments(trialId, token), siteId ? loadSiteFeatures(siteId, token) : Promise.resolve([]),
@@ -131,13 +153,45 @@ export default function Outputs() {
       setReportRead((trials.find((x) => x.id === trialId)?.design?.commentary ?? []).join('\n'))
       setPlots(pl ?? [])
       setSheetN(as?.[0]?.n ?? 1)
+      if (tr === null || as === null) setTrialErr('Could not load this trial’s treatments — check the connection and pick it again.')
+      setTrialLoading(false)
     })()
   }, [trialId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const trial = trials.find((t) => t.id === trialId) ?? null
   useEffect(() => {
-    if (trial?.spraying?.waterRateLPerHa) setWater(trial.spraying.waterRateLPerHa)
+    if (trial?.spraying?.waterRateLPerHa) {
+      setWater(trial.spraying.waterRateLPerHa)
+      setWaterTxt(String(trial.spraying.waterRateLPerHa))
+    }
+    const b = trial?.spraying?.batchVolumeL ?? null
+    setBatchL(b)
+    setBatchTxt(b ? String(b) : '')
+    setBatchSave('idle')
   }, [trial])
+
+  /** What the plot maths gives for the standard plot count, before any hand-set batch. */
+  const computedBatch = useMemo(() => {
+    const area = trial?.design?.plot?.areaM2 ?? 24
+    const sprayed = trts.filter((t) => treatmentLines(t).some((l) => l.timing === timing))
+    const std = standardPlotCount(sprayed.map((t) => (t.components?.plots ?? []).length))
+    if (!std) return null
+    return { plots: std, ...batchFor({ waterRateLPerHa: water, plotAreaM2: area, plots: std, overage: overage / 100 }) }
+  }, [trial, trts, timing, water, overage])
+  const batchNow = batchL ?? computedBatch?.batchL ?? null
+  const setBatch = (v: number | null) => {
+    setBatchL(v)
+    setBatchTxt(v ? String(v) : '')
+    setBatchSave('idle')
+  }
+  const saveBatch = async () => {
+    if (!trial || batchSave === 'saving') return
+    setBatchSave('saving')
+    const token = await portalToken()
+    const ok = token ? await saveSprayingSettings(trial.id, trial.spraying, { batchVolumeL: batchL ?? undefined, waterRateLPerHa: water }, token) : false
+    setBatchSave(ok ? 'saved' : 'failed')
+    if (ok) setTrials((ts) => ts.map((t) => (t.id === trial.id ? { ...t, spraying: { ...(t.spraying ?? {}), batchVolumeL: batchL ?? undefined, waterRateLPerHa: water } } : t)))
+  }
 
   // the latest photo of each plot, downsized and inlined, once the report asks for photos
   useEffect(() => {
@@ -178,7 +232,7 @@ export default function Outputs() {
       case 'plan':
         return documentHtml(`${trial.name} — trial plan`, trialPlanHtml(d))
       case 'spray':
-        return documentHtml(`${trial.name} — spray plan ${timing}`, sprayPlanHtml(d, { timing, waterRateLPerHa: water, overage: overage / 100 }))
+        return documentHtml(`${trial.name} — spray plan ${timing}`, sprayPlanHtml(d, { timing, waterRateLPerHa: water, overage: overage / 100, batchL }))
       case 'signs':
         return documentHtml(`${trial.name} — plot signs`, plotSignsHtml(d, { size: signSize, repOneOnly: repOne, blind }), signCss)
       case 'harvest':
@@ -198,7 +252,7 @@ export default function Outputs() {
         return a ? documentHtml(`${trial.name} — assessment ${a.n}`, assessmentSheetHtml(d, a)) : documentHtml(trial.name, '<p class="muted">No assessment timings on this trial yet. Add them in the builder or the trial editor.</p>')
       }
     }
-  }, [trial, trts, assess, measures, features, people, scores, weather, ops, corrections, photosByPlot, photoPoints, plots, photos, reportPhotos, reportDraft, reportBlind, reportPrimary, reportRead, kind, timing, water, overage, signSize, repOne, blind, labelOrder, sheetN])
+  }, [trial, trts, assess, measures, features, people, scores, weather, ops, corrections, photosByPlot, photoPoints, plots, photos, reportPhotos, reportDraft, reportBlind, reportPrimary, reportRead, kind, timing, water, overage, batchL, signSize, repOne, blind, labelOrder, sheetN])
 
   useEffect(() => {
     setSaveState('idle')
@@ -214,7 +268,7 @@ export default function Outputs() {
     }
     const kindOf: Record<Kind, PrintKind> = { report: 'report', plan: 'trial-plan', spray: 'spray-plan', signs: 'plot-signs', harvest: 'plot-signs', harvestpack: 'assessment-sheet', site: 'site-sign', sheet: 'assessment-sheet', agreement: 'agreement', grower: 'grower-info', whs: 'whs' }
     const label = kind === 'spray' ? `Spray plan ${timing}` : kind === 'sheet' ? `Assessment sheet A${sheetN}` : KINDS.find((k) => k.id === kind)?.label ?? kind
-    const options = kind === 'report' ? { draft: reportDraft, blind: reportBlind, primary: reportPrimary || null } : kind === 'spray' ? { timing, waterRateLPerHa: water, overagePct: overage } : kind === 'signs' ? { size: signSize, repOneOnly: repOne, blind } : kind === 'harvest' ? { harvest: true, blind, order: labelOrder } : kind === 'harvestpack' ? { harvestPack: true, order: labelOrder } : kind === 'sheet' ? { assessment: sheetN } : {}
+    const options = kind === 'report' ? { draft: reportDraft, blind: reportBlind, primary: reportPrimary || null } : kind === 'spray' ? { timing, waterRateLPerHa: water, overagePct: overage, batchL } : kind === 'signs' ? { size: signSize, repOneOnly: repOne, blind } : kind === 'harvest' ? { harvest: true, blind, order: labelOrder } : kind === 'harvestpack' ? { harvestPack: true, order: labelOrder } : kind === 'sheet' ? { assessment: sheetN } : {}
     const filename = `${label} · ${new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}.html`
     const docId = await savePrintout(trial.id, kindOf[kind], filename, html, options, token)
     if (!docId) {
@@ -285,7 +339,9 @@ export default function Outputs() {
               <option key={t.id} value={t.id}>{t.name}{t.season ? ` · ${t.season}` : ''} · {t.status}</option>
             ))}
           </select>
-          {trial && !trts.length && auth === 'ok' && <div style={{ fontSize: 11.5, color: '#A93414', marginTop: 6 }}>This trial has no treatments on the record yet.</div>}
+          {trialLoading && <div style={{ fontSize: 11.5, color: GREY, marginTop: 6 }}>Loading the trial…</div>}
+          {trialErr && <div style={{ fontSize: 11.5, color: '#A93414', marginTop: 6 }}>{trialErr}</div>}
+          {trial && !trialLoading && !trialErr && !trts.length && auth === 'ok' && <div style={{ fontSize: 11.5, color: '#A93414', marginTop: 6 }}>This trial has no treatments on the record yet.</div>}
         </div>
         <div>
           <div style={sectionLabel}>DOCUMENT</div>
@@ -341,14 +397,41 @@ export default function Outputs() {
               </div>
               <div>
                 <div style={{ ...sectionLabel, fontSize: 9.5 }}>WATER L/HA</div>
-                <input type="number" value={water} onChange={(e) => setWater(Number(e.target.value) || 100)} style={{ ...inputStyle, fontFamily: MONO }} />
+                <input type="number" value={waterTxt} onChange={(e) => { setWaterTxt(e.target.value); const n = Number(e.target.value); if (n > 0) setWater(n) }} onBlur={() => setWaterTxt(String(water))} style={{ ...inputStyle, fontFamily: MONO }} />
               </div>
               <div>
                 <div style={{ ...sectionLabel, fontSize: 9.5 }}>OVERAGE %</div>
-                <input type="number" value={overage} onChange={(e) => setOverage(Math.max(0, Number(e.target.value) || 0))} style={{ ...inputStyle, fontFamily: MONO }} />
+                <input type="number" value={overageTxt} onChange={(e) => { setOverageTxt(e.target.value); const n = Number(e.target.value); if (e.target.value !== '' && n >= 0) setOverage(n) }} onBlur={() => setOverageTxt(String(overage))} style={{ ...inputStyle, fontFamily: MONO }} />
               </div>
             </div>
-            <div style={{ fontSize: 11, color: GREY, marginTop: 8, lineHeight: 1.4 }}>Batch per treatment = plots × volume per plot × (1 + overage). Product amounts follow from the rate per hectare and the batch's area.</div>
+            <div style={{ marginTop: 10 }}>
+              <div style={{ ...sectionLabel, fontSize: 9.5 }}>BATCH PER TREATMENT, L</div>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={batchTxt}
+                  placeholder={computedBatch ? computedBatch.batchL.toFixed(2) : '—'}
+                  onChange={(e) => { setBatchTxt(e.target.value); const n = Number(e.target.value); setBatchL(e.target.value !== '' && n > 0 ? n : null); setBatchSave('idle') }}
+                  style={{ ...inputStyle, fontFamily: MONO, width: 90 }}
+                  title="A round number is easier to measure out; leave blank to use the plot maths"
+                />
+                <span onClick={() => batchNow && setBatch(Math.max(0.1, Math.floor(batchNow * 10 - 1e-9) / 10))} title="Round down to the nearest 0.1 L" style={chipBtn}>↓ 0.1</span>
+                <span onClick={() => batchNow && setBatch(Math.ceil(batchNow * 10 + 1e-9) / 10)} title="Round up to the nearest 0.1 L" style={chipBtn}>↑ 0.1</span>
+                <span onClick={() => setBatch(null)} title="Back to plots × volume × (1 + overage)" style={chipBtn}>plot maths</span>
+                <span onClick={() => void saveBatch()} title="Keep this batch on the trial record; the phone's mix checklist shows it" style={{ ...chipBtn, marginLeft: 'auto', color: '#fff', background: batchSave === 'saved' ? '#00623C' : GREEN, borderColor: 'transparent' }}>
+                  {batchSave === 'saving' ? 'Saving…' : batchSave === 'saved' ? 'Saved to trial ✓' : batchSave === 'failed' ? 'Save failed — retry' : 'Save to trial'}
+                </span>
+              </div>
+              <div style={{ fontSize: 11, color: GREY, marginTop: 6, lineHeight: 1.4 }}>
+                {computedBatch
+                  ? batchL
+                    ? `Hand-set ${batchL.toFixed(2)} L for ${computedBatch.plots} plots: ${Math.round(batchFor({ waterRateLPerHa: water, plotAreaM2: trial?.design?.plot?.areaM2 ?? 24, plots: computedBatch.plots, overage: 0, batchL }).overage * 100)}% over the plots sprayed (plot maths says ${computedBatch.batchL.toFixed(2)} L at ${overage}% overage). Product amounts follow the batch.`
+                    : `Plot maths: ${computedBatch.plots} plots × ${Math.round(computedBatch.perPlotMl)} mL × (1 + ${overage}%) = ${computedBatch.batchL.toFixed(2)} L. Round it so the water is easy to measure; product amounts follow the batch.`
+                  : 'Batch per treatment = plots × volume per plot × (1 + overage). Product amounts follow from the rate per hectare and the batch’s area.'}
+              </div>
+            </div>
           </div>
         )}
         {kind === 'signs' && (
@@ -409,7 +492,7 @@ export default function Outputs() {
                 <div onClick={() => setDriveSetup(null)} style={{ padding: '7px 12px', background: '#fff', color: '#3E403E', fontSize: 12, fontWeight: 700, borderRadius: 8, cursor: 'pointer', border: '1px solid #D8DAD8' }}>Cancel</div>
               </div>
               <div style={{ fontSize: 11, color: GREY, lineHeight: 1.45 }}>
-                In Google Cloud Console: new project, enable the Google Drive API, OAuth consent screen (External, add yourself as a test user), then Credentials → OAuth client ID → Web application with <span style={{ fontFamily: MONO }}>https://rolfey-debug.github.io</span> as an authorised JavaScript origin. Paste the client ID here. The app only sees files it creates. Moving to IT's Workspace later is a new client ID in their project.
+                In Google Cloud Console: new project, enable the Google Drive API, OAuth consent screen (External, add yourself as a test user), then Credentials → OAuth client ID → Web application with <span style={{ fontFamily: MONO }}>{window.location.origin}</span> as an authorised JavaScript origin. Paste the client ID here. The app only sees files it creates. Moving to IT's Workspace later is a new client ID in their project.
               </div>
             </div>
           ) : org.googleClientId ? (

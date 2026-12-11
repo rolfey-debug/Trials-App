@@ -183,6 +183,7 @@ export default function Results() {
   const [newOp, setNewOp] = useState<NewOperation | null>(null)
   const [opBusy, setOpBusy] = useState(false)
   const [state, setState] = useState<'loading' | 'ready' | 'signedout'>('loading')
+  const [loadErr, setLoadErr] = useState('')
   const urlsRef = useRef<string[]>([])
   /** Assessment rounds present for this trial; the screen shows one round at a
    * time (latest by default) so a measure scored twice never mixes rounds. */
@@ -210,7 +211,11 @@ export default function Results() {
       if (t) {
         setTrials(t)
         const first = t.find((x) => x.id === app.trialId) ?? t.find((x) => x.scores > 0) ?? t[0]
-        if (first) setTrialId(first.id, t)
+        if (first) setTrialIdLocal(first.id)
+        else setState('ready')
+      } else {
+        setLoadErr('Could not load the trials — check the connection and reload.')
+        setState('ready')
       }
     })()
   }, [])
@@ -220,6 +225,7 @@ export default function Results() {
     setSelPlot(null)
     setSelTrt(null)
     setRound(null)
+    setSort(null)
     setThumbs({})
     urlsRef.current.forEach((u) => URL.revokeObjectURL(u))
     urlsRef.current = []
@@ -266,6 +272,15 @@ export default function Results() {
 
   // ---- derived shape ------------------------------------------------------
   const measures = useMemo(() => [...new Set(scores.map((s) => s.measure))].sort(), [scores])
+  // a trial without the remembered measure opens on one it has
+  useEffect(() => {
+    if (!measures.length) return
+    if (!measures.includes(measure)) setMeasure(measures[0])
+    if (!measures.includes(xM) || !measures.includes(yM)) {
+      setXM(measures[0])
+      setYM(measures[1] ?? measures[0])
+    }
+  }, [measures]) // eslint-disable-line react-hooks/exhaustive-deps
   const byPlot = useMemo(() => {
     const m = new Map<number, Record<string, number>>()
     const notes = new Map<number, string[]>()
@@ -452,13 +467,6 @@ export default function Results() {
     setOpBusy(false)
   }
 
-  if (state === 'signedout')
-    return (
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: GREY, fontSize: 14 }}>
-        Sign in (bottom left) to see live results.
-      </div>
-    )
-
   const trial = trials?.find((t) => t.id === trialId)
   const model = useMemo(() => {
     if (!trial?.sown_date || !fixture) return null
@@ -469,6 +477,14 @@ export default function Results() {
     if (!src.size) return ''
     return src.has('station') ? (src.size > 1 ? 'station + SILO grid' : 'weather station') : 'SILO 5 km grid'
   }, [weather])
+
+  if (state === 'signedout')
+    return (
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: GREY, fontSize: 14 }}>
+        Sign in (bottom left) to see live results.
+      </div>
+    )
+
   const selPhotos = selPlot !== null ? photos.filter((p) => p.plot === selPlot) : []
   const cell = 46
 
@@ -477,6 +493,7 @@ export default function Results() {
       <div style={{ flex: 1, minWidth: 0, overflow: 'auto', padding: '22px 24px 30px' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, marginBottom: 4 }}>
           <div style={{ fontSize: 21, fontWeight: 800, color: INK }}>Results</div>
+          {loadErr && <span style={{ fontSize: 12, color: '#A93414', marginRight: 10 }}>{loadErr}</span>}
           <select value={trialId ?? ''} onChange={(e) => setTrialId(e.target.value)} style={{ font: 'inherit', fontSize: 13, fontWeight: 600, padding: '6px 10px', borderRadius: 8, border: `1px solid ${HAIR}`, background: '#fff', maxWidth: 420 }}>
             {(trials ?? []).map((t) => (
               <option key={t.id} value={t.id}>
@@ -772,7 +789,7 @@ export default function Results() {
 
         {/* files on Drive and uploaded documents for this trial */}
         {docs.length > 0 && (() => {
-          const folderOf = (d: DocumentRow) => (d.parsed?.folder ?? 'Uploaded').replace(/^Trials 2026\/?/, '') || 'Trials 2026'
+          const folderOf = (d: DocumentRow) => (d.parsed?.folder ?? 'Uploaded').replace(/^Trials \d{4}\/?/, '') || 'Trials'
           const groups = new Map<string, DocumentRow[]>()
           for (const d of docs) groups.set(folderOf(d), [...(groups.get(folderOf(d)) ?? []), d])
           const tag = (d: DocumentRow) => {

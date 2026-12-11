@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { correctScore, ensureHarvestRound, loadAssessments, loadLiveTrials, loadScores, loadTreatments, portalToken, saveHarvestSettings, saveOfficeScores, type AssessmentRow, type LiveTrial, type ScoreRow, type TreatmentRow } from '../lib/db'
 import { AREA_KEY, BUCKET_KEY, MOISTURE_KEY, YIELD_KEY, harvestedAreaM2, moistureStandard, yieldFromBucket } from '../lib/harvest'
 import { serpentine } from '../lib/printouts'
-import { useApp } from '../state'
+import { navGuard, useApp } from '../state'
 
 const GREEN = '#007749'
 const GREY = '#8A8C8A'
@@ -55,7 +55,7 @@ export default function Harvest() {
       const t = (await loadLiveTrials(token)) ?? []
       setTrials(t)
       const first = t.find((x) => x.id === app.trialId) ?? t.find((x) => /harvest/i.test(x.status)) ?? t.find((x) => x.status === 'active') ?? t[0]
-      if (first) setTrialId(first.id, t)
+      if (first) setTrialIdLocal(first.id)
     })()
   }, [])
 
@@ -205,6 +205,13 @@ export default function Harvest() {
 
   const done = rows.filter((r) => val(r.plot, 'kg') !== '').length
   const pending = changes.inserts.length + changes.corrections.length
+  // typed weights are not lost to a stray click on the sidebar
+  useEffect(() => {
+    navGuard.check = pending ? () => window.confirm(`${pending} harvest value${pending === 1 ? '' : 's'} typed but not saved — leave this screen and lose them?`) : null
+    return () => {
+      navGuard.check = null
+    }
+  }, [pending])
 
   if (state === 'signedout') return <div style={{ padding: 24, color: GREY }}>Sign in to record harvest data.</div>
   return (

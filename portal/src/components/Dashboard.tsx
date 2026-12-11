@@ -143,7 +143,7 @@ function EditModal({ trial, token, onDone }: { trial: LiveTrial; token: string; 
 }
 
 export default function Dashboard() {
-  const { s, set, nav, pickTrial } = useApp()
+  const { s, set, nav } = useApp()
   const [token, setToken] = useState<string | null>(null)
   const [live, setLive] = useState<LiveTrial[] | null>(null)
   const [checked, setChecked] = useState(false)
@@ -200,7 +200,7 @@ export default function Dashboard() {
   const phones = syncs ? (syncs.phones ? `${syncs.phones} phone${syncs.phones === 1 ? '' : 's'} synced this week · last push ${ago(syncs.lastPush)}` : 'no phone has synced this week') : null
   const sub = isLive
     ? `${liveRows.length} of ${(live ?? []).length} trials · live from the office database${phones ? ` · ${phones}` : ''}`
-    : `${demoRows.length} of ${DASH_TRIALS.length} trials · demo data`
+    : !checked ? 'Loading…' : token ? 'Live trials could not be loaded' : `${demoRows.length} of ${DASH_TRIALS.length} trials · demo data`
 
   const grid = 'minmax(0,2.1fr) minmax(0,1.05fr) 88px 104px minmax(0,1.5fr) 64px 96px'
 
@@ -223,6 +223,13 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {!checked && <div style={{ fontSize: 12.5, color: '#8A8C8A', margin: '6px 0 14px' }}>Loading trials…</div>}
+      {checked && token && live === null && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#FBEDE8', border: '1px solid #F0C9BC', borderRadius: 9, padding: '9px 14px', marginBottom: 14, fontSize: 12.5, color: '#A93414' }}>
+          <b>Couldn’t load the trials.</b> Check the connection, then
+          <span onClick={() => { setChecked(false); void reload() }} style={{ fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>try again</span>.
+        </div>
+      )}
       {checked && !token && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#F6EBD8', border: '1px solid #E8D5B5', borderRadius: 9, padding: '9px 14px', marginBottom: 14, fontSize: 12.5, color: '#9C6212' }}>
           <b>Demo data.</b> Sign in (bottom of the sidebar) to load and edit the real trials.
@@ -277,7 +284,7 @@ export default function Dashboard() {
             return (
               <div
                 key={t.id}
-                onClick={() => { pickTrial({ id: t.id, name: t.name }); setEditing(t) }}
+                onClick={() => setEditing(t)}
                 className="hv-row"
                 style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, alignItems: 'center', padding: '14px 18px', borderTop: '1px solid #F0F1F0', cursor: 'pointer', background: '#fff' }}
               >
@@ -314,7 +321,7 @@ export default function Dashboard() {
             )
           })}
 
-        {!isLive &&
+        {checked && !token &&
           demoRows.map((t) => {
             const c = STATUS_CHIP[t.status]
             return (

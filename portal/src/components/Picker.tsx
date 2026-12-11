@@ -9,13 +9,15 @@ const inputStyle: React.CSSProperties = { width: '100%', padding: '8px 11px', fo
 export default function Picker() {
   const { s, set, allT } = useApp()
   const [products, setProducts] = useState<PickerProduct[] | null>(null)
+  // the 2 MB product list loads the first time the picker opens, not on every portal load
   useEffect(() => {
+    if (!s.picker || products) return
     let live = true
     loadProducts().then((p) => live && setProducts(p))
     return () => {
       live = false
     }
-  }, [])
+  }, [s.picker]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!s.picker) return null
   const q = s.pq.trim().toLowerCase()
