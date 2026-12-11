@@ -12,7 +12,7 @@ import { treatmentLines } from '../lib/printouts'
 import { cellColors, randomSeed } from '../lib/layout'
 import { loadProducts, searchPicker, type PickerProduct } from '../lib/products'
 import {
-  createClient, createSite, createTrial, createTrialGroup, draftFromTrial, loadAssessments, loadAssessmentSets, loadClients, loadLiveTrials, loadMeasureLibrary, loadProtocols, loadSites, loadTreatments, loadTrialGroups, portalToken, recipeText, saveProtocol, updateTrial,
+  addMeasure, createClient, createSite, createTrial, createTrialGroup, draftFromTrial, loadAssessments, loadAssessmentSets, loadClients, loadLiveTrials, loadMeasureLibrary, loadProtocols, loadSites, loadTreatments, loadTrialGroups, measureKeyFrom, portalToken, recipeText, saveProtocol, updateTrial, type NewMeasure,
   type AssessmentDraft, type AssessmentSet, type ClientRow, type MeasureDef, type ProtocolRow, type SiteRow, type TreatmentDraft, type TreatmentLine, type TrialDraft, type TrialGroupRow,
 } from '../lib/db'
 import { MONO, useApp } from '../state'
@@ -267,7 +267,7 @@ export default function TrialBuilder() {
           {ref && step === 'basics' && <StepBasics d={d} patch={patch} patchDesign={patchDesign} ref_={ref} reload={reload} setMsg={setMsg} />}
           {ref && step === 'treatments' && <StepTreatments d={d} patch={patch} />}
           {ref && step === 'design' && <StepDesign d={d} patch={patch} patchDesign={patchDesign} planned={planned} measures={ref.measures} />}
-          {ref && step === 'assess' && <StepAssess d={d} patch={patch} ref_={ref} />}
+          {ref && step === 'assess' && <StepAssess d={d} patch={patch} ref_={ref} onLibraryChange={() => void reload()} />}
           {ref && step === 'review' && <StepReview d={d} planned={planned} problems={problems} saving={saving} saved={saved} save={save} reload={reload} setMsg={setMsg} ref_={ref} />}
           {msg && <div style={{ ...warn, marginTop: 14 }}>{msg}</div>}
         </div>
@@ -767,11 +767,42 @@ function StepDesign({ d, patch, patchDesign, planned, measures }: { d: TrialDraf
 
 // --- Step 4: assessments -----------------------------------------------------
 
-function StepAssess({ d, patch, ref_ }: { d: TrialDraft; patch: (p: Partial<TrialDraft>) => void; ref_: Ref }) {
+const BLANK_MEASURE = (): NewMeasure => ({ key: '', label: '', rating: 'pct_control', unit: '%', target: null, group_key: 'weed', higher_better: true, min: 0, max: 100, decimals: 0, sample: null })
+const RATINGS: Array<[string, string]> = [
+  ['pct_control', 'Control %'], ['pct_severity', 'Severity %'], ['pct_incidence', 'Incidence %'], ['pct_lai', '% leaf area'], ['pct', 'Percent'],
+  ['count', 'Count'], ['score', 'Score'], ['index', 'Index'], ['length', 'Length'], ['weight', 'Weight'], ['yield', 'Yield'], ['dry_matter', 'Dry matter'], ['stage', 'Growth stage'],
+]
+
+function StepAssess({ d, patch, ref_, onLibraryChange }: { d: TrialDraft; patch: (p: Partial<TrialDraft>) => void; ref_: Ref; onLibraryChange?: () => void }) {
   const [setKey, setSetKey] = useState('')
   const [adding, setAdding] = useState<number | null>(null)
   const [q, setQ] = useState('')
+  const [newM, setNewM] = useState<NewMeasure | null>(null)
+  const [newMsg, setNewMsg] = useState('')
   const lib = ref_.measures
+  const saveMeasure = async (forTiming: number | null) => {
+    if (!newM) return
+    const key = newM.key.trim() || measureKeyFrom(newM.label)
+    if (!newM.label.trim() || !key) return
+    if (lib.some((m) => m.key === key)) {
+      setNewMsg(`“${key}” is already in the library — search for it above.`)
+      return
+    }
+    const token = await portalToken()
+    if (!token) return
+    const ok = await addMeasure({ ...newM, key, label: newM.label.trim(), unit: newM.unit?.trim() || null, target: newM.target?.trim().toUpperCase() || null, group_key: newM.group_key || null, sample: newM.sample?.trim() || null }, token)
+    if (!ok) {
+      setNewMsg('Could not save — an unknown EPPO target code is the usual cause (leave it blank or use one from the library).')
+      return
+    }
+    if (forTiming !== null) {
+      const a = d.assessments[forTiming]
+      if (a && !a.measures.includes(key)) patch({ assessments: d.assessments.map((x, j) => (j === forTiming ? { ...x, measures: [...x.measures, key] } : x)) })
+    }
+    setNewM(null)
+    setNewMsg('')
+    onLibraryChange?.()
+  }
   const byKey = useMemo(() => new Map(lib.map((m) => [m.key, m])), [lib])
   const canonical = useMemo(() => lib.filter((m) => !m.canonical), [lib])
 
@@ -849,6 +880,42 @@ function StepAssess({ d, patch, ref_ }: { d: TrialDraft; patch: (p: Partial<Tria
           {adding === i && (
             <div style={{ marginLeft: 44, marginTop: 8, border: `1px solid ${HAIR}`, borderRadius: 10, padding: 10, background: '#FBFCFB' }}>
               <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search measures, targets or EPPO codes" style={{ ...smallInput, marginBottom: 8 }} />
+              {newM ? (
+                <div style={{ border: `1px solid ${HAIR}`, borderRadius: 8, padding: 10, background: '#fff', marginBottom: 8, display: 'grid', gap: 6 }}>
+                  <div style={{ ...sectionLabel, marginBottom: 0 }}>NEW LIBRARY MEASURE</div>
+                  <input value={newM.label} onChange={(e) => setNewM({ ...newM, label: e.target.value })} placeholder="Label, e.g. Control %, windmill grass" style={smallInput} />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                    <input value={newM.key} onChange={(e) => setNewM({ ...newM, key: e.target.value })} placeholder={measureKeyFrom(newM.label) || 'key (auto)'} style={smallInput} title="Column key in exports; immutable once scored" />
+                    <select value={newM.rating} onChange={(e) => setNewM({ ...newM, rating: e.target.value })} style={smallInput}>
+                      {RATINGS.map(([k, l]) => (
+                        <option key={k} value={k}>{l}</option>
+                      ))}
+                    </select>
+                    <select value={newM.group_key ?? ''} onChange={(e) => setNewM({ ...newM, group_key: e.target.value })} style={smallInput}>
+                      {['weed', 'disease', 'crop', 'yield', 'forage', 'insect', 'other'].map((g) => (
+                        <option key={g} value={g}>{g}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr 1fr', gap: 6 }}>
+                    <input value={newM.unit ?? ''} onChange={(e) => setNewM({ ...newM, unit: e.target.value })} placeholder="unit" style={smallInput} />
+                    <input value={newM.target ?? ''} onChange={(e) => setNewM({ ...newM, target: e.target.value })} placeholder="EPPO code" style={smallInput} title="Target taxon, e.g. CHRTR for windmill grass; must exist in the taxa list" />
+                    <input type="number" value={newM.min ?? ''} onChange={(e) => setNewM({ ...newM, min: e.target.value === '' ? null : Number(e.target.value) })} placeholder="min" style={smallInput} />
+                    <input type="number" value={newM.max ?? ''} onChange={(e) => setNewM({ ...newM, max: e.target.value === '' ? null : Number(e.target.value) })} placeholder="max" style={smallInput} />
+                    <input type="number" value={newM.decimals} min={0} max={3} onChange={(e) => setNewM({ ...newM, decimals: Math.max(0, Math.min(3, Number(e.target.value) || 0)) })} placeholder="dp" style={smallInput} title="Decimal places the phone keypad enters" />
+                  </div>
+                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, color: '#3E403E' }}>
+                    <input type="checkbox" checked={newM.higher_better} onChange={(e) => setNewM({ ...newM, higher_better: e.target.checked })} /> higher is better (ranking and letters)
+                  </label>
+                  {newMsg && <div style={{ fontSize: 11.5, color: '#A93414' }}>{newMsg}</div>}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <div onClick={() => void saveMeasure(i)} style={btn(true, !newM.label.trim())}>Add to library and this timing</div>
+                    <div onClick={() => { setNewM(null); setNewMsg('') }} style={btn()}>Cancel</div>
+                  </div>
+                </div>
+              ) : (
+                <div onClick={() => setNewM({ ...BLANK_MEASURE() })} style={{ fontSize: 12, fontWeight: 700, color: GREEN, cursor: 'pointer', marginBottom: 8 }}>+ Not in the library? Add a new measure</div>
+              )}
               <div style={{ maxHeight: 260, overflow: 'auto', display: 'grid', gap: 8 }}>
                 {groups.map(([g, ms]) => (
                   <div key={g}>

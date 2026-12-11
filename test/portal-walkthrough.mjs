@@ -76,8 +76,15 @@ check('approve flow completes', await page.locator('text=✓ Approved').count() 
 check('change log gains approval entry', await page.locator('text=Approved & locked — signed').count() === 1)
 await shot('2-review-approved')
 
-// 3. Wizard — treatments
+// 3. Trial builder — "New trial" opens the live builder (signed-out it shows
+// the sign-in prompt); the demo wizard with the parsed-protocol flow sits
+// behind the Products nav item.
 await page.click('text=New trial')
+await page.waitForSelector('text=Sign in to build a trial')
+check('new trial opens the builder', (await page.locator('text=Sign in to build a trial').count()) === 1)
+await page.click('div:text-is("Products")')
+await page.waitForSelector('text=Add product — treatment T9')
+await page.locator('.hv-close').first().click()
 await page.waitForSelector('text=Prefilled from')
 check('treatments import banner shows 4 to check', await page.locator('text=4 rows still need a check').count() === 1)
 check('EXP chip on candidate SDHI', await page.locator('span:text-is("EXP")').count() >= 1)
@@ -158,8 +165,13 @@ check('export menu lists ARM format', await page.locator('text=ARM study definit
 await page.click('text=ARM study definition')
 await shot('8-documents')
 
-// 9. Trial map
+// 9. Trial map — the Map nav item is the live site map (sign-in needed); the
+// prototype plot map with the demo imagery layers is reached from its link
+// or directly by screen.
 await page.click('div:text-is("Map")')
+await page.waitForSelector('text=Sign in (bottom left) to see the live site map.')
+check('map nav shows the live map sign-in prompt', (await page.locator('text=Sign in (bottom left) to see the live site map.').count()) === 1)
+await page.click('text=Plot layout (schematic) →')
 await page.waitForSelector('h1:has-text("Trial map")')
 check('map renders plot overlay', await page.locator('text=Sam’s phone · plot 214').count() === 1)
 check('NDVI selected with opacity slider', await page.locator('text=OPACITY').count() === 1)

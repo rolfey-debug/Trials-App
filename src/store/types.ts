@@ -82,6 +82,12 @@ export interface TrialDoc {
   positionLabels?: Record<string, string>
   /** Short code per position for the map cells (W, KBO, LUP …). */
   positionCodes?: Record<string, string>
+  /** Spray timings the office planned (A, B, …); A and B when unset. */
+  timingKeys?: string[]
+  /** Documents the office filed against the trial, newest first. */
+  documents?: OfficeDocument[]
+  /** Site features from the office planner: buffers, gates, hazards. */
+  siteFeatures?: SiteFeature[]
 }
 
 export interface Score {
@@ -139,6 +145,44 @@ export interface StoredPlot {
   centre: LatLng
 }
 
+/** A spray run on one timing: what was mixed and sprayed, and the conditions
+ * record. Timing A lives in TrialState's legacy mixDone/sprDone/conditions
+ * fields; later timings sit in TrialState.sprayRuns (lib/syncRows). */
+export interface SprayRun {
+  mixDone: Record<number, string>
+  sprDone: Record<number, string>
+  conditions: Record<string, string>
+}
+
+/** A plot value taken off the record on the phone: the score row keeps the
+ * plot, the value goes to null and a correction carries the old value and
+ * the reason. Nothing is deleted. */
+export interface VoidRecord {
+  pid: number
+  measure: string
+  round: number
+  oldValue: number
+  reason: string
+  ts: number
+  by: string
+}
+
+/** A document the office filed against the trial (protocol, plan, report). */
+export interface OfficeDocument {
+  id: string
+  kind: string
+  filename: string
+  url: string | null
+}
+
+/** Something on the site map that is not a plot: buffer, gate, power line … */
+export interface SiteFeature {
+  kind: string
+  name: string | null
+  shape: 'point' | 'line' | 'polygon'
+  points: LatLng[]
+}
+
 export interface SiteInfo {
   cooperator: [string, string][]
   paddock: [string, string][]
@@ -152,6 +196,9 @@ export interface SiteInfo {
    * corners are marked on the ground, which then takes over. */
   storedPlots?: StoredPlot[]
   storedAt?: string
+  /** Corners as last pushed to the office (lib/syncRows.pegKey); the pegged
+   * plot polygons only travel again when the corners move. */
+  pegsPushedKey?: string
 }
 
 export interface Invite {
@@ -183,6 +230,11 @@ export interface TrialState {
   mixDone: Record<number, string>
   sprDone: Record<number, string>
   conditions: Record<string, string>
+  /** Spray runs for timings after A, keyed by timing letter (B, C …). */
+  sprayRuns?: Record<string, SprayRun>
+  /** The timing the Spray screen is showing. */
+  sprayTiming?: string
+  voids?: VoidRecord[]
   walkI: number
   photos: PhotoMeta[]
   site: SiteInfo

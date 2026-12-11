@@ -3,6 +3,7 @@ import { C, MONO } from '../theme'
 import { useApp } from '../store/store'
 import { ScreenTitle } from '../components/bits'
 import { mixNote, plotsByTreatment, treatmentByN } from '../lib/trial'
+import { sprayRun, timingKeys, withSprayRun } from '../lib/syncRows'
 import type { Issue } from '../store/types'
 
 /** Spray day (design screens 2d + 2e) — Mix / Order / Record / Issues. */
@@ -11,6 +12,16 @@ export function Spray() {
   const tab = st.sprayTab
   const openCount = ts.issues.filter((i) => i.status === 'open').length
   const pbt = plotsByTreatment(doc)
+  // One run per spray timing: A is the first spray, B the follow-up, and so
+  // on through the office plan. Each has its own mix and spray ticks and its
+  // own conditions record, and syncs as its own operations row.
+  const timings = timingKeys(doc)
+  const timing = ts.sprayTiming && timings.includes(ts.sprayTiming) ? ts.sprayTiming : timings[0]
+  const run = sprayRun(ts, timing)
+  const setTiming = (k: string) => mutTrial(null, (t) => void (t.sprayTiming = k))
+  /** Treatments sprayed on this timing: everything on A, B-sprayed ones after. */
+  const onTiming = (t: { bSpray: boolean }) => timing === 'A' || t.bSpray
+  const dueOf = (k: string) => (k === 'A' ? doc.trial.timings.A.due : k === 'B' ? doc.trial.timings.B.due : undefined)
 
   const setTab = (t: typeof tab) => mut(null, (d) => void (d.sprayTab = t))
 
@@ -110,16 +121,39 @@ export function Spray() {
     )
   }
 
-  const mixCount = Object.keys(ts.mixDone).length
+  const mixCount = Object.keys(run.mixDone).length
+  const sprayable = doc.treatments.filter(onTiming)
   const corrLines = ts.issues.filter((i) => i.corr).map((i) => i.corr!)
   const recKeys = ['Date', 'Start', 'Finish', 'Operator', 'Temp', 'RH', 'Wind', 'Nozzle', 'Pressure', 'Speed']
 
   return (
     <div style={{ flex: 1, overflow: 'auto', padding: '10px 14px 12px' }}>
       <ScreenTitle
-        title="Spray day — App A"
-        sub={`6 Aug ${doc.trial.season} · hand boom 2 m · ${doc.trial.waterRateLPerHa} L/ha · ${doc.trial.sprayVolumePerPlotMl} mL/plot`}
+        title={`Spray day — App ${timing}`}
+        sub={`${dueOf(timing) ?? `Timing ${timing}`} · hand boom 2 m · ${doc.trial.waterRateLPerHa} L/ha · ${doc.trial.sprayVolumePerPlotMl} mL/plot`}
       />
+      {timings.length > 1 && (
+        <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+          {timings.map((k) => {
+            const r = sprayRun(ts, k)
+            const n = Object.keys(r.sprDone).length
+            const act = k === timing
+            return (
+              <div
+                key={k}
+                onClick={() => setTiming(k)}
+                style={{
+                  flex: 1, textAlign: 'center', padding: '8px 0', borderRadius: 10, cursor: 'pointer', fontSize: 12.5, fontWeight: 800,
+                  background: act ? C.green : '#fff', color: act ? '#fff' : C.body, border: `1.5px solid ${act ? C.green : C.hairline}`,
+                }}
+              >
+                App {k}
+                <div style={{ font: `500 9.5px ${MONO}`, color: act ? '#CFE7DA' : C.muted, marginTop: 1 }}>{n ? `${n} SPRAYED` : dueOf(k)?.toUpperCase() ?? 'NOT STARTED'}</div>
+              </div>
+            )
+          })}
+        </div>
+      )}
       <div
         onClick={() => go('guide')}
         style={{ display: 'flex', alignItems: 'center', gap: 10, background: C.ink, color: '#fff', borderRadius: 12, padding: '11px 14px', marginBottom: 10, cursor: 'pointer' }}
@@ -154,21 +188,23 @@ export function Spray() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', margin: '0 2px 7px' }}>
             <span style={{ font: `600 10.5px ${MONO}`, color: C.muted, letterSpacing: '.08em' }}>MIX CHECKLIST</span>
             <span style={{ font: `600 11px ${MONO}`, color: C.green }}>
-              {mixCount} / {doc.treatments.length} MIXED
+              {mixCount} / {sprayable.length} MIXED
             </span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            {doc.treatments.map((t) => {
-              const done = !!ts.mixDone[t.n]
+            {sprayable.map((t) => {
+              const done = !!run.mixDone[t.n]
               return (
                 <div
                   key={t.n}
                   style={rowSt(done)}
                   onClick={() =>
-                    mutTrial({ kind: 'spray', label: `Mix T${t.n} ${done ? 'unchecked' : 'checked'}` }, (s) => {
-                      if (s.mixDone[t.n]) delete s.mixDone[t.n]
-                      else s.mixDone[t.n] = `${new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })} · ${st.session.name}`
-                    })
+                    mutTrial({ kind: 'spray', label: `App ${timing} · Mix T${t.n} ${done ? 'unchecked' : 'checked'}` }, (s) =>
+                      withSprayRun(s, timing, (r) => {
+                        if (r.mixDone[t.n]) delete r.mixDone[t.n]
+                        else r.mixDone[t.n] = `${new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })} · ${st.session.name}`
+                      })
+                    )
                   }
                 >
                   <div style={ckSt(done)}>✓</div>
@@ -190,17 +226,19 @@ export function Spray() {
             <b>Water first</b> — clean boom for T1, then work down. Each bottle sprays its {doc.trial.reps} plots before the next mix.
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            {doc.treatments.map((t) => {
-              const done = !!ts.sprDone[t.n]
+            {sprayable.map((t) => {
+              const done = !!run.sprDone[t.n]
               return (
                 <div
                   key={t.n}
                   style={rowSt(done)}
                   onClick={() =>
-                    mutTrial({ kind: 'spray', label: `Sprayed T${t.n} ${done ? 'unchecked' : 'checked'}` }, (s) => {
-                      if (s.sprDone[t.n]) delete s.sprDone[t.n]
-                      else s.sprDone[t.n] = `${new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })} · ${st.session.name}`
-                    })
+                    mutTrial({ kind: 'spray', label: `App ${timing} · Sprayed T${t.n} ${done ? 'unchecked' : 'checked'}` }, (s) =>
+                      withSprayRun(s, timing, (r) => {
+                        if (r.sprDone[t.n]) delete r.sprDone[t.n]
+                        else r.sprDone[t.n] = `${new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })} · ${st.session.name}`
+                      })
+                    )
                   }
                 >
                   <div style={ckSt(done)}>✓</div>
@@ -229,9 +267,9 @@ export function Spray() {
               <div key={k} style={{ background: '#fff', border: `1px solid ${C.hairline}`, borderRadius: 10, padding: '9px 12px' }}>
                 <div style={{ fontSize: 10, color: C.muted, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase' }}>{k}</div>
                 <input
-                  value={ts.conditions[k] ?? ''}
+                  value={run.conditions[k] ?? ''}
                   placeholder="—"
-                  onChange={(e) => mutTrial({ kind: 'spray', label: `Conditions · ${k}` }, (s) => void (s.conditions[k] = e.target.value))}
+                  onChange={(e) => mutTrial({ kind: 'spray', label: `App ${timing} · Conditions · ${k}` }, (s) => withSprayRun(s, timing, (r) => void (r.conditions[k] = e.target.value)))}
                   style={{ font: `500 14px ${MONO}`, marginTop: 2, border: 'none', outline: 'none', width: '100%', background: 'transparent', padding: 0, color: C.ink }}
                 />
               </div>
@@ -240,7 +278,7 @@ export function Spray() {
           <div style={{ background: '#fff', border: `1px solid ${C.hairline}`, borderRadius: 10, padding: '10px 12px', fontSize: 12, color: C.body }}>
             <b style={{ fontSize: 11, color: C.muted, letterSpacing: '.04em' }}>NOTES</b>
             <br />
-            Conditions auto-filled from phone GPS + BOM at start of run. App B gets its own record at GS39.
+            Conditions auto-filled from phone GPS + BOM at start of run. Each timing keeps its own record — switch App above.
           </div>
         </>
       )}

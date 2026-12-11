@@ -3,8 +3,15 @@ import { C, MONO, SANS } from '../theme'
 import { useApp } from '../store/store'
 import { Eyebrow, ScreenTitle } from '../components/bits'
 
+const FEATURE_LABEL: Record<string, string> = {
+  buffer: 'Buffer', track: 'Track', gate: 'Gate', fence: 'Fence', power_line: 'Power line', water: 'Water',
+  photo_point: 'Photo point', weather_station: 'Weather station', soil_sample: 'Soil sample', hazard: 'Hazard', note: 'Note',
+}
+const featureLabel = (k: string) => FEATURE_LABEL[k] ?? k.replace(/_/g, ' ')
+
 /** Site details (design screen 3c) — cooperator + paddock context; all of it
- * feeds the report's site page. */
+ * feeds the report's site page. Site features placed in the office planner
+ * (buffers, gates, power lines, hazards) show here too, read-only. */
 export function Site() {
   const { doc, ts, go, mutTrial } = useApp()
   const [notesOpen, setNotesOpen] = useState(false)
@@ -111,6 +118,23 @@ export function Site() {
       >
         ＋ Add application
       </div>
+
+      {doc.siteFeatures && doc.siteFeatures.length > 0 && (
+        <>
+          <Eyebrow>ON THE OFFICE MAP</Eyebrow>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 12 }}>
+            {doc.siteFeatures.map((f, i) => (
+              <div key={i} style={{ background: '#fff', border: `1px solid ${f.kind === 'hazard' || f.kind === 'power_line' ? C.burnt : C.hairline}`, borderRadius: 11, padding: '9px 13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: f.kind === 'hazard' || f.kind === 'power_line' ? C.burntDark : C.ink }}>{f.name || featureLabel(f.kind)}</div>
+                  <div style={{ fontSize: 11, color: C.grey }}>{featureLabel(f.kind)} · {f.shape}{f.shape === 'point' ? ` · ${f.points[0].lat.toFixed(5)}, ${f.points[0].lng.toFixed(5)}` : ` · ${f.points.length} points`}</div>
+                </div>
+                <span style={{ font: `500 10px ${MONO}`, color: C.muted, flex: 'none' }}>{f.kind === 'hazard' || f.kind === 'power_line' ? 'WHS' : 'MAP'}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       <Eyebrow>SITE NOTES</Eyebrow>
       {notesOpen ? (

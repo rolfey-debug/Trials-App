@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { DASH_TRIALS, STATUS_CHIP } from '../data'
 import { MONO, useApp } from '../state'
-import { deleteTrial, loadLiveTrials, portalToken, saveTrial, type LiveTrial, type TrialPatch } from '../lib/db'
+import { deleteTrial, loadLiveTrials, loadSyncSummary, portalToken, saveTrial, type LiveTrial, type SyncSummary, type TrialPatch } from '../lib/db'
 import { exportTrialData } from '../lib/exportXlsx'
 import TrialsMap from './TrialsMap'
 
@@ -129,11 +129,16 @@ export default function Dashboard() {
   const [live, setLive] = useState<LiveTrial[] | null>(null)
   const [checked, setChecked] = useState(false)
   const [editing, setEditing] = useState<LiveTrial | null>(null)
+  const [syncs, setSyncs] = useState<SyncSummary | null>(null)
 
   const reload = async () => {
     const t = await portalToken()
     setToken(t)
-    if (t) setLive(await loadLiveTrials(t))
+    if (t) {
+      const [trials, summary] = await Promise.all([loadLiveTrials(t), loadSyncSummary(t)])
+      setLive(trials)
+      setSyncs(summary)
+    }
     setChecked(true)
   }
   useEffect(() => {
@@ -165,8 +170,9 @@ export default function Dashboard() {
         ? inSeason.length
         : inSeason.filter((t) => t.status === st).length
 
+  const phones = syncs ? (syncs.phones ? `${syncs.phones} phone${syncs.phones === 1 ? '' : 's'} synced this week · last push ${ago(syncs.lastPush)}` : 'no phone has synced this week') : null
   const sub = isLive
-    ? `${liveRows.length} of ${(live ?? []).length} trials · live from the office database`
+    ? `${liveRows.length} of ${(live ?? []).length} trials · live from the office database${phones ? ` · ${phones}` : ''}`
     : `${demoRows.length} of ${DASH_TRIALS.length} trials · demo data`
 
   const grid = 'minmax(0,2.1fr) minmax(0,1.05fr) 88px 104px minmax(0,1.5fr) 64px 96px'
@@ -269,7 +275,11 @@ export default function Dashboard() {
                     {activeNow && t.lastActivity && <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#007749', animation: 'ompulse 1.8s ease-in-out infinite', marginRight: 7, verticalAlign: 1 }} />}
                     {t.scores ? `${t.plotsScored} plots scored · ${t.scores} scores` : activeNow ? 'No field data yet' : '—'}
                   </div>
-                  {t.sprayTicks > 0 && <div style={{ fontSize: 11, color: '#8A8C8A', marginTop: 4 }}>{t.sprayTicks} spray ticks recorded</div>}
+                  {(t.sprayTicks > 0 || t.lastSync) && (
+                    <div style={{ fontSize: 11, color: '#8A8C8A', marginTop: 4 }}>
+                      {[t.sprayTicks > 0 ? `${t.sprayTicks} spray ticks recorded` : null, t.lastSync ? `phone synced ${ago(t.lastSync)}` : null].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
                 </div>
                 <div style={{ fontFamily: MONO, fontSize: 11, color: '#6B6D6B' }}>{t.season ? `W${t.season}` : '—'}</div>
                 <div style={{ fontSize: 11.5, color: '#8A8C8A', textAlign: 'right', whiteSpace: 'nowrap' }}>{ago(t.lastActivity)}</div>

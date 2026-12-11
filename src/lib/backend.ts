@@ -3,11 +3,13 @@
  * back to the offline demo path — the app's offline-first promise is that
  * nothing here ever blocks field work.
  */
-import { insert, refresh, select, signInOrUp, stableId, updatePassword, uploadObject, ORG_ID, TRIAL_IDS, type AuthResult, type Session } from '../../shared/supa'
+import { insert, refresh, select, signInOrUp, stableId, updatePassword, uploadObject, upsertOn, ORG_ID, TRIAL_IDS, type AuthResult, type Session } from '../../shared/supa'
 import { idb } from '../store/idb'
 import type { AppState, StoredPlot, TrialDoc, TrialState } from '../store/types'
 import { isUuid, listOfficeTrials, loadOfficeMeasures, loadOfficePlots, refreshedOfficeDocs, storedPlotsFrom } from './pullTrials'
 import { officePlot } from './trial'
+import { loadJob, loadSettings } from '../guidance/job'
+import { asAppliedFrom, dropCorrected, issueRows, operationRows, pegKey, peggedPlotRows, scoreRows, siteRecordRow, voidRows, type AsApplied, type ValueCorrection } from './syncRows'
 
 const KEY = 'tw.supaSession'
 
@@ -91,7 +93,7 @@ export interface RecheckItem {
 
 /** Scores flagged for a field recheck — provisional values, marginal plots
  * and plot-damage notes live in the score notes on the server (transcript
- * parsing writes them there). Online-only; null means offline or signed out,
+ * parsing writes them there), as do the office's RECHECK requests. Online-only; null means offline or signed out,
  * and the Assess screen just hides the pill. */
 export async function fetchRecheckList(localId: string): Promise<RecheckItem[] | null> {
   const token = await activeToken()
@@ -99,7 +101,7 @@ export async function fetchRecheckList(localId: string): Promise<RecheckItem[] |
   if (!token || !trial_id) return null
   return select<RecheckItem>(
     'scores',
-    `select=plot,measure,value,note&trial_id=eq.${trial_id}&or=(note.ilike.*PROVISIONAL*,note.ilike.*MARGINAL*,note.ilike.*PLOT%20DAMAGE*)&order=plot.asc`,
+    `select=plot,measure,value,note&trial_id=eq.${trial_id}&or=(note.ilike.*PROVISIONAL*,note.ilike.*MARGINAL*,note.ilike.*PLOT%20DAMAGE*,note.ilike.*RECHECK*)&order=plot.asc`,
     token
   )
 }
@@ -126,11 +128,19 @@ export async function uploadPendingPhotos(st: AppState): Promise<string[]> {
   return done
 }
 
-export async function pushToBackend(st: AppState): Promise<boolean> {
+export interface PushResult {
+  ok: boolean
+  /** Trials whose pegged corners reached the office this push, with the key
+   * that was sent (store writes it to site.pegsPushedKey). */
+  pegged: Record<string, string>
+}
+
+export async function pushToBackend(st: AppState): Promise<PushResult> {
   const token = await activeToken()
-  if (!token) return false
+  if (!token) return { ok: false, pegged: {} }
   const results: boolean[] = []
-  const summary: Record<string, { scores: number; corrections: number; photos: number; spray: number }> = {}
+  const pegged: Record<string, string> = {}
+  const summary: Record<string, PushCounts> = {}
   for (const localId of Object.keys(st.trials)) {
     const trial_id = trialUuid(localId)
     const ts = st.trialState[localId]
@@ -143,9 +153,10 @@ export async function pushToBackend(st: AppState): Promise<boolean> {
       continue
     }
     results.push(true)
-    if (counts.scores + counts.corrections + counts.photos + counts.spray > 0) summary[localId] = counts
+    if (counts.pegKey) pegged[localId] = counts.pegKey
+    if (counts.scores + counts.corrections + counts.photos + counts.spray + counts.issues + counts.plots > 0) summary[localId] = counts
   }
-  if (!results.length) return false
+  if (!results.length) return { ok: false, pegged }
   await insert(
     'sync_log',
     [
@@ -158,51 +169,55 @@ export async function pushToBackend(st: AppState): Promise<boolean> {
     ],
     token,
   )
-  return results.every(Boolean)
+  return { ok: results.every(Boolean), pegged }
 }
 
-async function pushTrial(
-  trial_id: string,
-  ts: TrialState,
-  token: string,
-  doc?: Pick<TrialDoc, 'plotLabels'>,
-): Promise<{ scores: number; corrections: number; photos: number; spray: number } | null> {
-  // rows carry the plot number the office knows (strip demos number plots
-  // 1..n; the phone's grid id for those is 100 + n)
-  const plotOf = (pid: number | string) => officePlot(doc, pid)
-  // Scores sync under their round: the round being scored now (ts.round,
-  // 1 when the install predates rounds) plus every finished round stashed in
-  // ts.rounds. assessIdx is the WALK POSITION, never the round.
-  const roundSets: Array<[number, TrialState['scores']]> = [[ts.round ?? 1, ts.scores], ...Object.entries(ts.rounds ?? {}).map(([r, s]) => [Number(r), s] as [number, TrialState['scores']])]
-  // assessor = the signed-in auth uid (same id as the people row) from the JWT
-  const assessor = (() => {
-    try {
-      return (JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: string }).sub ?? null
-    } catch {
-      return null
-    }
-  })()
-  const scoreRows: unknown[] = []
-  for (const [assessment, scores] of roundSets) for (const [pid, sc] of Object.entries(scores)) {
-    for (const [measure, value] of Object.entries(sc.v)) {
-      // plant-level readings travel in the note, same shape the transcript
-      // parser writes ("plants 20/25/45 — …"), so the portal's per-plant
-      // chips pick them up unchanged
-      const plants = sc.plants?.[measure]
-      const note = [plants?.length ? `plants ${plants.join('/')}` : null, sc.note || null].filter(Boolean).join(' — ') || null
-      scoreRows.push({
-        id: stableId(trial_id, assessment, plotOf(pid), measure),
-        trial_id,
-        assessment,
-        plot: plotOf(pid),
-        measure,
-        value,
-        note,
-        assessor,
-        recorded_at: new Date(sc.ts).toISOString(),
-      })
-    }
+interface PushCounts {
+  scores: number
+  corrections: number
+  photos: number
+  spray: number
+  issues: number
+  plots: number
+  site: number
+  pegKey?: string
+}
+
+/** The signed-in auth uid (same id as the people row), from the JWT. */
+function subjectOf(token: string): string | null {
+  try {
+    return (JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: string }).sub ?? null
+  } catch {
+    return null
   }
+}
+
+/** Office value corrections for a trial, so the push leaves corrected rows
+ * alone (migration 018's trigger guards them server-side as well). */
+async function loadValueCorrections(trial_id: string, token: string): Promise<ValueCorrection[]> {
+  const rows = await select<ValueCorrection>('corrections', `select=plot,measure,assessment,made_at&trial_id=eq.${trial_id}&kind=eq.value`, token)
+  return rows ?? []
+}
+
+/** The guidance job for a trial as an as-applied record per timing. The job
+ * is one per trial on the phone, so it rides with the timing being sprayed. */
+function asAppliedByTiming(trial_id: string, ts: TrialState, doc: TrialDoc | undefined): Record<string, AsApplied | null> {
+  const widths = Object.fromEntries(Object.entries(loadSettings().booms).map(([k, b]) => [k, b.widthM]))
+  const aa = asAppliedFrom(loadJob(trial_id), widths) ?? asAppliedFrom(loadJob(doc?.id ?? trial_id), widths)
+  if (!aa) return {}
+  const timing = ts.sprayTiming ?? 'A'
+  return { [timing]: aa }
+}
+
+async function pushTrial(trial_id: string, ts: TrialState, token: string, doc?: TrialDoc): Promise<PushCounts | null> {
+  const plotOf = (pid: number | string) => officePlot(doc, pid)
+  const assessor = subjectOf(token)
+
+  // scores for every round, minus rows the office has corrected since
+  const voids = voidRows(trial_id, ts, doc, assessor)
+  const voidedIds = new Set(voids.scores.map((r) => r.id))
+  const corrected = await loadValueCorrections(trial_id, token)
+  const scores = [...dropCorrected(scoreRows(trial_id, ts, doc, assessor).filter((r) => !voidedIds.has(r.id)), corrected), ...voids.scores]
 
   const correctionRows: unknown[] = [
     ...Object.entries(ts.relabel).map(([pid, t]) => ({
@@ -220,6 +235,7 @@ async function pushTrial(
       kind: 'exclude',
       made_at: new Date().toISOString(),
     })),
+    ...voids.corrections,
   ]
 
   const photoRows = ts.photos.map((p) => ({
@@ -235,35 +251,38 @@ async function pushTrial(
     meta: { flagged: p.flagged, trt: p.trt, sizeKB: p.sizeKB ?? null, label: p.date, lat: p.lat ?? null, lng: p.lng ?? null },
   }))
 
-  // Spray-day record: one operations row per timing, upserted on every push —
-  // mix/spray ticks and the conditions record all live in it, so the office
-  // sees spray progress the moment the phone syncs.
-  const operationRows: unknown[] = []
-  if (Object.keys(ts.mixDone).length || Object.keys(ts.sprDone).length || Object.keys(ts.conditions).length) {
-    operationRows.push({
-      id: stableId(trial_id, 'op', 'spray', 'A'),
-      trial_id,
-      kind: 'spray',
-      timing: 'A',
-      detail: {
-        mixed: Object.keys(ts.mixDone).map(Number).sort((a, b) => a - b),
-        sprayed: Object.keys(ts.sprDone).map(Number).sort((a, b) => a - b),
-        mixLog: ts.mixDone,
-        sprayLog: ts.sprDone,
-      },
-      performed_at: new Date().toISOString(),
-      conditions: ts.conditions,
-    })
-  }
+  // Spray-day record: one operations row per timing sprayed, upserted on
+  // every push, so the office sees mix and spray ticks, the conditions
+  // record and the bike's as-applied lines the moment the phone syncs.
+  const operationRows_ = operationRows(trial_id, ts, doc, asAppliedByTiming(trial_id, ts, doc))
+  const issues = issueRows(trial_id, ts, doc, assessor)
+  const site = siteRecordRow(trial_id, ts, assessor)
 
+  // Pegged corners: the surveyed plot polygons travel once per corner fix.
+  const key = pegKey(ts.site)
+  const plotRows = key && key !== ts.site.pegsPushedKey && doc ? peggedPlotRows(trial_id, ts, doc) ?? [] : []
+
+  // corrections first so the server guard sees a void before its null score
+  const okCorr = await insert('corrections', correctionRows, token, { upsert: true })
   const ok = await Promise.all([
-    insert('scores', scoreRows, token, { upsert: true }),
-    insert('corrections', correctionRows, token, { upsert: true }),
+    insert('scores', scores, token, { upsert: true }),
     insert('photos', photoRows, token, { upsert: true }),
-    insert('operations', operationRows, token, { upsert: true }),
+    insert('operations', operationRows_, token, { upsert: true }),
+    insert('field_issues', issues, token, { upsert: true }),
+    site ? insert('field_site_records', [site], token, { upsert: true }) : Promise.resolve(true),
+    plotRows.length ? upsertOn('plots', plotRows, 'trial_id,plot', token) : Promise.resolve(true),
   ])
-  if (!ok.every(Boolean)) return null
-  return { scores: scoreRows.length, corrections: correctionRows.length, photos: photoRows.length, spray: operationRows.length }
+  if (!okCorr || !ok.every(Boolean)) return null
+  return {
+    scores: scores.length,
+    corrections: correctionRows.length,
+    photos: photoRows.length,
+    spray: operationRows_.length,
+    issues: issues.length,
+    plots: plotRows.length,
+    site: site ? 1 : 0,
+    ...(plotRows.length && key ? { pegKey: key } : {}),
+  }
 }
 
 /** Pull the current office design for every office trial on this phone.

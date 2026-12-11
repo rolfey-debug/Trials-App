@@ -98,6 +98,29 @@ export function Reports() {
           <span style={{ fontSize: 16, color: C.muted }}>›</span>
         </div>
       </div>
+      {doc.documents && doc.documents.length > 0 && (
+        <div style={{ ...card, marginBottom: 8 }}>
+          <div style={{ fontSize: 14, fontWeight: 800 }}>Filed in the office</div>
+          <div style={{ fontSize: 11.5, color: C.grey, margin: '2px 0 8px' }}>Protocol, plans and reports the office holds for this trial</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {doc.documents.slice(0, 12).map((d) => (
+              <a
+                key={d.id}
+                href={d.url ?? undefined}
+                target="_blank"
+                rel="noreferrer"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, textDecoration: 'none', color: C.ink, border: `1px solid ${C.hairline}`, borderRadius: 10, padding: '8px 11px', opacity: d.url ? 1 : 0.6 }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.filename}</div>
+                  <div style={{ font: `500 10px ${MONO}`, color: C.muted }}>{d.kind.replace(/[-_]/g, ' ').toUpperCase()}{d.url ? '' : ' · OPEN FROM THE PORTAL'}</div>
+                </div>
+                <span style={{ fontSize: 14, color: d.url ? C.green : C.muted, flex: 'none' }}>{d.url ? '↗' : '·'}</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
       <div style={{ fontSize: 11, color: C.muted }}>Rep copies respect access rules — coded treatments, no competitor rates.</div>
     </div>
   )

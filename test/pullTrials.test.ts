@@ -138,4 +138,27 @@ check('species strips become position labels', matrixDoc.positionLabels?.['1'] =
 check('normal trials carry no labels', doc.plotLabels === undefined && wd.plotLabels === undefined)
 const sp = storedPlotsFrom([{ plot: 50, geojson: { type: 'Polygon', coordinates: [[[146.315, -36.172], [146.31502, -36.172], [146.31502, -36.17189], [146.315, -36.17189], [146.315, -36.172]]] } }], sd)
 check('stored polygons re-keyed to phone ids', sp.length === 1 && sp[0].pid === 150)
+
+// --- office extras: timings, documents, site features --------------------------
+import { officeDocuments, siteFeaturesFrom, timingKeysOf } from '../src/lib/pullTrials'
+check('timingKeysOf: letters in order, A always present', timingKeysOf({ B: {}, A: {} }).join('') === 'AB' && timingKeysOf({ B: {} }).join('') === 'AB' && timingKeysOf({ A: {}, IBS: {}, C: {} }).join(',') === 'A,C,IBS')
+const docsOut = officeDocuments([
+  { id: 'd1', kind: 'protocol', filename: 'Protocol v2.7.md', storage_path: 'gdrive:abc123', created_at: '2026-12-01T00:00:00Z', parsed: null },
+  { id: 'd2', kind: 'report', filename: 'Report.pdf', storage_path: 'org/trial/report.pdf', created_at: '2026-12-05T00:00:00Z', parsed: null },
+  { id: 'd3', kind: 'photo', filename: 'Photos (folder)', storage_path: 'gdrive:fold', created_at: '2026-11-01T00:00:00Z', parsed: { drive: { url: 'https://drive.google.com/drive/folders/fold' } } },
+])
+check('officeDocuments: newest first', docsOut.map((d) => d.id).join() === 'd2,d1,d3')
+check('officeDocuments: Drive link from the storage path, bucket docs have no phone link', docsOut[1].url === 'https://drive.google.com/file/d/abc123/view' && docsOut[0].url === null && docsOut[2].url === 'https://drive.google.com/drive/folders/fold')
+const feats = siteFeaturesFrom([
+  { kind: 'gate', name: 'East gate', geojson: { type: 'Point', coordinates: [146.39, -35.99] } },
+  { kind: 'power_line', name: null, geojson: { type: 'LineString', coordinates: [[146.39, -35.99], [146.391, -35.99]] } },
+  { kind: 'buffer', name: 'Creek buffer', geojson: { type: 'Polygon', coordinates: [[[146.39, -35.99], [146.391, -35.99], [146.391, -35.991], [146.39, -35.99]]] } },
+  { kind: 'note', name: 'empty', geojson: null },
+])
+check('siteFeaturesFrom: point, line and polygon shapes; null geometry dropped', feats.length === 3 && feats[0].shape === 'point' && feats[0].points[0].lat === -35.99 && feats[1].shape === 'line' && feats[1].points.length === 2 && feats[2].shape === 'polygon')
+const withExtras: OfficeTrial = { ...builder, spraying: { ...(builder.spraying ?? {}), timings: { A: { due: '14 Jul' }, B: { due: '18 Aug' }, C: {} } }, documents: [{ id: 'x', kind: 'plan', filename: 'Plan.pdf', storage_path: 'gdrive:p1', parsed: null }], sites: { ...(builder.sites ?? { property: null, town: null, paddock: null, soil: null, lat: null, lng: null }), site_features: [{ kind: 'hazard', name: 'Dam', geojson: { type: 'Point', coordinates: [146.4, -36] } }] } }
+const docX = trialDocFromOffice(withExtras, lib)
+check('trialDocFromOffice: timingKeys, documents and siteFeatures land on the doc', docX.timingKeys?.join('') === 'ABC' && docX.documents?.[0].filename === 'Plan.pdf' && docX.siteFeatures?.[0].kind === 'hazard')
+check('trialDocFromOffice: no extras when the office set none', trialDocFromOffice(builder, lib).timingKeys === undefined || !!builder.spraying?.timings)
+
 console.log(`pullTrials: ${passed} checks passed`)

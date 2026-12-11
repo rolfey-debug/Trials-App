@@ -115,6 +115,28 @@ export function Assess() {
       t.scores[pid] = cur
     })
 
+  /** Take the active measure's value for this plot off the record. The score
+   * keeps the plot; the value goes with its reason to the correction log on
+   * the next sync (lib/syncRows.voidRows). Never a delete. */
+  const voidScore = () => {
+    const cur = sc?.v[field]
+    if (cur === undefined) return
+    const reason = window.prompt(`Void ${flat[field]?.[1] ?? field} = ${fmtVal(flat[field], cur)} on plot ${plotLabel(doc, pid)}?\n\nReason (goes to the correction log):`)
+    if (reason === null) return
+    if (!reason.trim()) {
+      window.alert('A reason is needed — the office sees it in the correction log.')
+      return
+    }
+    mutTrial({ kind: 'assessment', label: `Voided ${field} · plot ${plotLabel(doc, pid)}` }, (t) => {
+      const s = t.scores[pid]
+      if (!s || s.v[field] === undefined) return
+      t.voids = [...(t.voids ?? []), { pid, measure: field, round: t.round ?? 1, oldValue: s.v[field], reason: reason.trim(), ts: Date.now(), by: st.session.name }]
+      delete s.v[field]
+      if (s.plants?.[field]) delete s.plants[field]
+      s.ts = Date.now()
+    })
+  }
+
   // --- plant-level entry: type a reading, add it, mean folds in on save --
   const fieldPlants = sc?.plants?.[field] ?? []
   const addPlant = () =>
@@ -503,6 +525,11 @@ export function Assess() {
             <div style={auxSt(!!sc?.note)} onClick={() => setNoteOpen(!noteOpen)}>
               {sc?.note ? 'Note ✓' : 'Note'}
             </div>
+            {sc?.v[field] !== undefined && (
+              <div style={{ ...auxSt(false), color: C.burnt, borderColor: C.burntTint }} onClick={voidScore} title="Take this value off the record, with a reason">
+                Void
+              </div>
+            )}
           </div>
           {noteOpen && (
             <textarea

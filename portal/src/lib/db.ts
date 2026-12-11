@@ -79,6 +79,8 @@ export interface LiveTrial {
   plotsScored: number
   sprayTicks: number
   lastActivity: string | null
+  /** last phone push that carried this trial (sync_log), null when none */
+  lastSync: string | null
 }
 
 interface TrialRow {
@@ -115,27 +117,54 @@ export interface BlockLayout extends BlockSpec {
   placedBy?: string
 }
 
+interface ActivityRow {
+  trial_id: string
+  scores: number
+  plots_scored: number
+  spray_ticks: number
+  last_activity: string | null
+  last_sync: string | null
+}
+
+/** Trials with their field activity. Counts come from the trial_activity
+ * view (migration 018) rather than every score row in the org; a project
+ * without the view still lists the trials, with the counts at zero. */
 export async function loadLiveTrials(token: string): Promise<LiveTrial[] | null> {
-  const [trials, scores, ops] = await Promise.all([
+  const [trials, activity] = await Promise.all([
     select<TrialRow>('trials', 'select=id,site_id,client_id,approved_by,group_id,protocol_id,name,season,status,trial_type,crop,variety,sown_date,aim,design,spraying,layout,sites(id,property,town,lat,lng,boundary_geojson,planned),clients(name,contact)&order=season.desc,name.asc', token),
-    select<{ trial_id: string; plot: number; recorded_at: string }>('scores', 'select=trial_id,plot,recorded_at', token),
-    select<{ trial_id: string; detail: { sprayed?: number[] } | null; performed_at: string }>('operations', 'select=trial_id,detail,performed_at', token),
+    select<ActivityRow>('trial_activity', 'select=trial_id,scores,plots_scored,spray_ticks,last_activity,last_sync', token),
   ])
   if (!trials) return null
+  const act = new Map((activity ?? []).map((a) => [a.trial_id, a]))
   return trials.map((t) => {
-    const sc = (scores ?? []).filter((s) => s.trial_id === t.id)
-    const op = (ops ?? []).filter((o) => o.trial_id === t.id)
-    const stamps = [...sc.map((s) => s.recorded_at), ...op.map((o) => o.performed_at)].sort()
+    const a = act.get(t.id)
     return {
       ...t,
       site: t.sites,
       client: t.clients,
-      scores: sc.length,
-      plotsScored: new Set(sc.map((s) => s.plot)).size,
-      sprayTicks: op.reduce((n, o) => n + (o.detail?.sprayed?.length ?? 0), 0),
-      lastActivity: stamps.length ? stamps[stamps.length - 1] : null,
+      scores: Number(a?.scores ?? 0),
+      plotsScored: Number(a?.plots_scored ?? 0),
+      sprayTicks: Number(a?.spray_ticks ?? 0),
+      lastActivity: a?.last_activity ?? null,
+      lastSync: a?.last_sync ?? null,
     }
   })
+}
+
+export interface SyncSummary {
+  /** distinct devices that pushed in the window */
+  phones: number
+  lastPush: string | null
+  pushes: number
+}
+
+/** Who has synced lately: distinct devices and the latest push, from the
+ * sync_log the phones write on every push. */
+export async function loadSyncSummary(token: string, days = 7): Promise<SyncSummary> {
+  const since = new Date(Date.now() - days * 86400000).toISOString()
+  const rows = await select<{ device: string | null; pushed_at: string }>('sync_log', `select=device,pushed_at&pushed_at=gte.${since}&order=pushed_at.desc&limit=500`, token)
+  if (!rows?.length) return { phones: 0, lastPush: null, pushes: 0 }
+  return { phones: new Set(rows.map((r) => r.device ?? '?')).size, lastPush: rows[0].pushed_at, pushes: rows.length }
 }
 
 export type TrialPatch = Partial<Pick<LiveTrial, 'name' | 'season' | 'status' | 'crop' | 'variety' | 'sown_date' | 'aim'>>
@@ -471,11 +500,13 @@ export async function correctScore(
   oldValue: number,
   newValue: number,
   reason: string,
-  token: string
+  token: string,
+  assessment: number | null = null
 ): Promise<boolean> {
-  const ok = await update('scores', `id=eq.${scoreId}`, { value: newValue }, token)
-  if (!ok) return false
-  await insert(
+  // The correction goes first: migration 018's trigger then lets this update
+  // through (it matches the correction) and keeps the corrected value when a
+  // phone later re-syncs the older field value.
+  const logged = await insert(
     'corrections',
     [
       {
@@ -484,6 +515,7 @@ export async function correctScore(
         plot,
         kind: 'value',
         measure,
+        assessment,
         old_value: oldValue,
         new_value: newValue,
         reason,
@@ -493,7 +525,118 @@ export async function correctScore(
     ],
     token
   )
-  return true
+  if (!logged) return false
+  return update('scores', `id=eq.${scoreId}`, { value: newValue }, token)
+}
+
+/** Ask the phone to re-score a plot value: a RECHECK note on the score row,
+ * which the phone's recheck list picks up; the field value stays as it is.
+ * Re-scoring on the phone replaces the note and clears the request. */
+export async function requestRecheck(scoreId: string, currentNote: string | null, reason: string, token: string): Promise<boolean> {
+  const rest = (currentNote ?? '').replace(/^RECHECK[^—]*—\s*/i, '').trim()
+  const note = [`RECHECK (office): ${reason.trim()}`, rest || null].filter(Boolean).join(' — ')
+  return update('scores', `id=eq.${scoreId}`, { note }, token)
+}
+
+// --- Field records the phone sends beside its scores (migration 018) ---------
+
+export interface FieldIssueRow {
+  id: string
+  plot: number
+  kind: string
+  text: string
+  status: 'open' | 'fixed'
+  fix: string | null
+  correction: string | null
+  detail: { applied?: number; intended?: number; when?: string } | null
+  raised_at: string
+  updated_at: string
+}
+
+export function loadIssues(trialId: string, token: string): Promise<FieldIssueRow[] | null> {
+  return select<FieldIssueRow>('field_issues', `select=id,plot,kind,text,status,fix,correction,detail,raised_at,updated_at&trial_id=eq.${trialId}&order=raised_at.desc`, token)
+}
+
+export interface FieldSiteRecord {
+  cooperator: Array<[string, string]>
+  paddock: Array<[string, string]>
+  fert: Array<{ t: string; s: string; d: string }>
+  notes: string | null
+  corners: { A: { lat: number; lng: number; accuracy: number }; B: { lat: number; lng: number; accuracy: number } } | null
+  bearing_deg: number | null
+  front_edge_m: number | null
+  pinned: boolean
+  recorded_at: string
+  recorded_by: { name: string | null } | null
+}
+
+export async function loadSiteRecord(trialId: string, token: string): Promise<FieldSiteRecord | null> {
+  const rows = await select<FieldSiteRecord>('field_site_records', `select=cooperator,paddock,fert,notes,corners,bearing_deg,front_edge_m,pinned,recorded_at,recorded_by(name)&trial_id=eq.${trialId}`, token)
+  return rows?.[0] ?? null
+}
+
+// --- Office-entered operations and library measures --------------------------
+
+export interface NewOperation {
+  kind: 'sow' | 'fertilise' | 'spray' | 'observation'
+  timing: string | null
+  performed_at: string | null
+  note: string
+  detail?: Record<string, unknown>
+  conditions?: Record<string, string> | null
+}
+
+/** Record a sowing, fertiliser, spray or observation from the office — the
+ * grower's blanket spray, the sowing date, a topdress — beside the phone's
+ * spray-day rows. */
+export function addOperation(trialId: string, op: NewOperation, token: string): Promise<boolean> {
+  return insert(
+    'operations',
+    [
+      {
+        trial_id: trialId,
+        kind: op.kind,
+        timing: op.timing || null,
+        detail: { ...(op.detail ?? {}), ...(op.note ? { note: op.note } : {}), source: 'office' },
+        performed_at: op.performed_at ? new Date(op.performed_at).toISOString() : null,
+        performed_by: jwtSub(token),
+        conditions: op.conditions ?? null,
+      },
+    ],
+    token
+  )
+}
+
+export interface NewMeasure {
+  key: string
+  label: string
+  rating: string
+  unit: string | null
+  target: string | null
+  group_key: string | null
+  higher_better: boolean
+  min: number | null
+  max: number | null
+  decimals: number
+  sample: string | null
+}
+
+/** A key from a label: "Control %, hairy panic" → control_pct_hairy_panic. */
+export function measureKeyFrom(label: string): string {
+  return label
+    .toLowerCase()
+    .replace(/%/g, ' pct ')
+    .replace(/\//g, ' per ')
+    .replace(/²/g, '2')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48)
+}
+
+/** Add a measure to the shared library so a trial can plan and the phone can
+ * score it. Keys are immutable once scores reference them. */
+export function addMeasure(m: NewMeasure, token: string): Promise<boolean> {
+  return insert('measures', [{ ...m, active: true }], token)
 }
 
 // --- Documents index (Drive files, uploaded sheets, reports) ------------------

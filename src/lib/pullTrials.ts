@@ -6,8 +6,8 @@
  * exported for test/pullTrials.test.ts.
  */
 import { select } from '../../shared/supa'
-import { ringFromGeoJson } from '../../shared/geometry'
-import type { LatLng, MeasureDef, MeasureLib, StoredPlot, TrialDoc, Treatment } from '../store/types'
+import { pointsFromGeoJson, ringFromGeoJson } from '../../shared/geometry'
+import type { LatLng, MeasureDef, MeasureLib, OfficeDocument, SiteFeature, StoredPlot, TrialDoc, Treatment } from '../store/types'
 
 export interface OfficeTreatment {
   n: number
@@ -61,10 +61,34 @@ export interface OfficeTrial {
     batchVolumeL?: number
     timings?: Record<string, { due?: string; applied?: string }>
   } | null
-  sites: { property: string | null; town: string | null; paddock: string | null; soil: string | null; lat: number | null; lng: number | null } | null
+  sites: {
+    property: string | null
+    town: string | null
+    paddock: string | null
+    soil: string | null
+    lat: number | null
+    lng: number | null
+    site_features?: OfficeSiteFeature[] | null
+  } | null
   clients: { name: string; contact: { phone?: string } | null } | null
   treatments: OfficeTreatment[]
   assessments: OfficeAssessment[]
+  documents?: OfficeDocumentRow[] | null
+}
+
+export interface OfficeSiteFeature {
+  kind: string
+  name: string | null
+  geojson: { type: string; coordinates: unknown } | null
+}
+
+export interface OfficeDocumentRow {
+  id: string
+  kind: string
+  filename: string
+  storage_path: string
+  created_at?: string
+  parsed: { drive?: { url: string } } | null
 }
 
 export interface OfficeMeasure {
@@ -83,8 +107,9 @@ export interface OfficePlot {
 
 const TRIAL_SELECT =
   'select=id,name,season,status,trial_type,crop,variety,sown_date,aim,design,spraying,' +
-  'sites(property,town,paddock,soil,lat,lng),clients(name,contact),' +
-  'treatments(n,name,recipe,b_spray,components),assessments(n,timing,measures,blind)' +
+  'sites(property,town,paddock,soil,lat,lng,site_features(kind,name,geojson)),clients(name,contact),' +
+  'treatments(n,name,recipe,b_spray,components),assessments(n,timing,measures,blind),' +
+  'documents(id,kind,filename,storage_path,created_at,parsed)' +
   '&status=in.(approved,active)&order=season.desc,name.asc'
 
 /** Approved and active trials in the org, with treatments and assessments. */
@@ -220,6 +245,9 @@ export function trialDocFromOffice(t: OfficeTrial, lib: OfficeMeasure[]): TrialD
       timings: { A: timing('A'), B: timing('B') },
       sourceDocument: d.source ?? 'Office portal',
     },
+    ...(Object.keys(tm).length ? { timingKeys: timingKeysOf(tm) } : {}),
+    ...(t.documents?.length ? { documents: officeDocuments(t.documents) } : {}),
+    ...(t.sites?.site_features?.length ? { siteFeatures: siteFeaturesFrom(t.sites.site_features) } : {}),
     treatments,
     cells,
     marginalPlots: (d.marginalPlots ?? []).map(pidOf),
@@ -243,6 +271,46 @@ export function trialDocFromOffice(t: OfficeTrial, lib: OfficeMeasure[]): TrialD
       .sort((a, b) => a.n - b.n)
       .map((a) => ({ n: a.n, timing: a.timing ?? '', measures: a.measures ?? [], blind: !!a.blind })),
   }
+}
+
+/** Spray timings in plan order: letters first (A, B, C …), then the rest as
+ * the office named them. A is always there so the first spray has a home. */
+export function timingKeysOf(tm: Record<string, unknown>): string[] {
+  const keys = Object.keys(tm)
+  const letters = keys.filter((k) => /^[A-Z]$/.test(k)).sort()
+  const rest = keys.filter((k) => !/^[A-Z]$/.test(k))
+  const out = [...letters, ...rest]
+  return out.includes('A') ? out : ['A', ...out]
+}
+
+/** Where a filed document opens: Drive files by their link, anything else
+ * only from the portal (the phone has no bucket reader). */
+export function officeDocuments(rows: OfficeDocumentRow[]): OfficeDocument[] {
+  return rows
+    .slice()
+    .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+    .map((d) => {
+      let url: string | null = d.parsed?.drive?.url ?? null
+      if (!url && d.storage_path.startsWith('gdrive:')) {
+        const id = d.storage_path.slice(7)
+        url = d.filename.endsWith('(folder)') ? `https://drive.google.com/drive/folders/${id}` : `https://drive.google.com/file/d/${id}/view`
+      }
+      return { id: d.id, kind: d.kind, filename: d.filename, url }
+    })
+}
+
+/** Site features (buffers, gates, power lines, hazards) as plain points. */
+export function siteFeaturesFrom(rows: OfficeSiteFeature[]): SiteFeature[] {
+  const out: SiteFeature[] = []
+  for (const r of rows) {
+    const g = r.geojson
+    if (!g) continue
+    const shape: SiteFeature['shape'] = g.type === 'Polygon' ? 'polygon' : g.type === 'LineString' ? 'line' : 'point'
+    const points = shape === 'polygon' ? ringFromGeoJson(g as { type: string; coordinates: number[][][] }) : pointsFromGeoJson(g)
+    if (!points.length) continue
+    out.push({ kind: r.kind, name: r.name, shape, points })
+  }
+  return out
 }
 
 /** Site facts for the phone's Site screen, from the office record. */

@@ -41,6 +41,42 @@ Check status any time with `node server/check-db.mjs`.
 - Seeded fixed ids (org, sites, the two 2026 trials) live in
   `shared/supa.ts` so field pushes land against the right rows.
 
+## Field sync contract (Dec 2026, migration 018)
+
+What travels phone → office on every push (all idempotent upserts, stable ids):
+
+- `scores` — every round; a value the office has corrected since it was
+  recorded is left alone (the trigger `scores_guard_corrections` keeps the
+  corrected value server-side too, until the phone records a newer one).
+  A voided value syncs as a null score plus a `value` correction with the
+  old value and the reason — nothing is deleted.
+- `corrections` — relabel / exclude from spray-day fixes, voids. A re-sent
+  row keeps its original `made_at` (`corrections_keep_made_at`), so an office
+  `reinstate` made later still wins.
+- `operations` — one `spray` row per timing (A, B, C …) with mix and spray
+  ticks, the conditions record and, when bike guidance ran, the as-applied
+  centrelines.
+- `field_issues` — spray-day issues with their fix and correction text.
+- `field_site_records` — the phone's site screen (cooperator, paddock, fert,
+  notes) and the pinned corner pegs.
+- `plots` — once the corners are pinned, the surveyed plot polygons replace
+  the planned block (`planned=false`, `source='pegged'`), sent again only
+  when the corners move.
+- `photos` rows then the blobs; `sync_log` per push.
+
+Pushes happen on **Sync now**, when the phone comes back online, and 20 s
+after the last queued change while online and signed in.
+
+Office → phone on every pull: approved and active trials with treatments,
+assessments, spray timings, documents filed against the trial, site features
+(buffers, gates, power lines, hazards) and the plot polygons; the measure
+library; recheck requests (`RECHECK`, `PROVISIONAL`, `MARGINAL`, `PLOT
+DAMAGE` in a score note).
+
+Not synced, by design: trials created on the phone (trial creation lives in
+the office approval flow), people and invites (roles need migration 005 and a
+sign-up decision first).
+
 ## What stays client-side for now
 
 - The APVMA product database ships as static JSON in both apps (fast,

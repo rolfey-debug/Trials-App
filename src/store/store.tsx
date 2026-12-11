@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { AppState, Screen, SyncItem, TrialDoc, TrialState } from './types'
 import { idb } from './idb'
 import { FLUTRI_ID, MATONG_ID, RINGWOOD_ID, flutriDoc, flutriTrialState, matongDoc, ringwoodDoc, ringwoodTrialState, seedState } from './seed'
-import { logout as backendLogout, pushToBackend, refreshOfficeTrials, uploadPendingPhotos } from '../lib/backend'
+import { logout as backendLogout, pushToBackend, refreshOfficeTrials, savedSession, uploadPendingPhotos } from '../lib/backend'
 
 interface StoreCtx {
   st: AppState
@@ -28,6 +28,9 @@ export function useApp(): StoreCtx {
 }
 
 let syncId = 1000
+
+/** How long after the last queued change an online, signed-in phone pushes by itself. */
+export const AUTO_SYNC_MS = 20_000
 
 /** Additive in-place upgrades for state persisted by older app versions —
  * never touches scored data.
@@ -161,7 +164,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // upserts, so repeat pushes after offline stretches are safe.
     const cur = stRef.current
     if (!cur || !navigator.onLine) return
-    void pushToBackend(cur).catch(() => false)
+    void pushToBackend(cur)
+      .then((res) => {
+        // the pegged corners that reached the office stop travelling until they move
+        const ids = Object.keys(res.pegged)
+        if (!ids.length) return
+        mut(null, (d) => {
+          for (const id of ids) {
+            const ts = d.trialState[id]
+            if (ts) ts.site.pegsPushedKey = res.pegged[id]
+          }
+        })
+      })
+      .catch(() => false)
     // photo files ride up after the rows; successful ids get flagged so the
     // next sync only carries what's new
     void uploadPendingPhotos(cur)
@@ -198,6 +213,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       d.lastSyncTs = Date.now()
     })
   }, [mut])
+
+  // Sync without being asked: when the phone comes back online, and a little
+  // after anything that queued a sync item while online. Storage → Sync now
+  // still works the same; this just means a day's scoring reaches the office
+  // without anyone remembering to press it. Nothing here blocks field work:
+  // every push is best-effort and the local copy stays authoritative.
+  const autoTimer = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    const onOnline = () => {
+      if (savedSession()) syncNow()
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [syncNow])
+  const pending = st?.syncQueue.filter((q) => !q.synced).length ?? 0
+  useEffect(() => {
+    if (!pending || !navigator.onLine || !savedSession()) return
+    window.clearTimeout(autoTimer.current)
+    autoTimer.current = window.setTimeout(syncNow, AUTO_SYNC_MS)
+    return () => window.clearTimeout(autoTimer.current)
+  }, [pending, syncNow])
 
   const resetDemo = useCallback(() => {
     idb.clearPhotos().catch(() => {})

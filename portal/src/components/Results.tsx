@@ -2,7 +2,8 @@
  * map, a measure-vs-measure scatter, and per-plot detail with photos. Reads
  * the real backend under RLS; everything renders from scores + treatments. */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { correctScore, documentUrl, openStoredDocument, loadCalibrations, loadDocuments, loadLiveTrials, loadMeasureLibrary, loadOperations, loadScores, loadSiteWeather, loadSoilTests, loadTreatments, loadTrialPhotos, photoObjectUrl, portalToken, refreshWeather, type Calibration, type DocumentRow, type LiveTrial, type MeasureDef, type OperationRow, type PhotoRow, type ScoreRow, type SoilTestRow, type TreatmentRow, type WeatherDay } from '../lib/db'
+import { addOperation, correctScore, documentUrl, openStoredDocument, loadCalibrations, loadDocuments, loadIssues, loadLiveTrials, loadMeasureLibrary, loadOperations, loadScores, loadSiteRecord, loadSiteWeather, loadSoilTests, loadTreatments, loadTrialPhotos, photoObjectUrl, portalToken, refreshWeather, requestRecheck, type Calibration, type DocumentRow, type FieldIssueRow, type FieldSiteRecord, type LiveTrial, type MeasureDef, type NewOperation, type OperationRow, type PhotoRow, type ScoreRow, type SoilTestRow, type TreatmentRow, type WeatherDay } from '../lib/db'
+import { MONO } from '../state'
 import { applyCalibrations, loadFixture, seasonSummary } from '../lib/pheno'
 import type { SiteWeather } from '../../../shared/phenology/engine'
 import { exportResults } from '../lib/exportXlsx'
@@ -169,6 +170,11 @@ export default function Results() {
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [bigPhoto, setBigPhoto] = useState<string | null>(null)
   const [edit, setEdit] = useState<{ measure: string; val: string; reason: string; busy: boolean } | null>(null)
+  const [recheck, setRecheck] = useState<{ measure: string; reason: string; busy: boolean } | null>(null)
+  const [issues, setIssues] = useState<FieldIssueRow[]>([])
+  const [siteRec, setSiteRec] = useState<FieldSiteRecord | null>(null)
+  const [newOp, setNewOp] = useState<NewOperation | null>(null)
+  const [opBusy, setOpBusy] = useState(false)
   const [state, setState] = useState<'loading' | 'ready' | 'signedout'>('loading')
   const urlsRef = useRef<string[]>([])
   /** Assessment rounds present for this trial; the screen shows one round at a
@@ -217,12 +223,14 @@ export default function Results() {
         setState('signedout')
         return
       }
-      const [sc, tr, ph, op, dc] = await Promise.all([loadScores(trialId, token), loadTreatments(trialId, token), loadTrialPhotos(trialId, token), loadOperations(trialId, token), loadDocuments(trialId, token)])
+      const [sc, tr, ph, op, dc, is, sr] = await Promise.all([loadScores(trialId, token), loadTreatments(trialId, token), loadTrialPhotos(trialId, token), loadOperations(trialId, token), loadDocuments(trialId, token), loadIssues(trialId, token), loadSiteRecord(trialId, token)])
       setScores(sc ?? [])
       setTrts(tr ?? [])
       setPhotos(ph ?? [])
       setOps(op ?? [])
       setDocs(dc ?? [])
+      setIssues(is ?? [])
+      setSiteRec(sr)
       setOpenFolders({})
       setState('ready')
     })()
@@ -405,12 +413,36 @@ export default function Results() {
       setEdit(null)
       return
     }
-    const ok = await correctScore(row.id, trialId, selPlot, edit.measure, Number(row.value), newVal, edit.reason.trim(), token)
+    const ok = await correctScore(row.id, trialId, selPlot, edit.measure, Number(row.value), newVal, edit.reason.trim(), token, curRound)
     if (ok) {
       const sc = await loadScores(trialId, token)
       if (sc) setScores(sc)
     }
     setEdit(null)
+  }
+
+  const saveRecheck = async () => {
+    if (!recheck || selPlot === null || !trialId || recheck.busy || !recheck.reason.trim()) return
+    const row = scores.find((s) => s.plot === selPlot && s.measure === recheck.measure)
+    if (!row) return
+    setRecheck({ ...recheck, busy: true })
+    const token = await portalToken()
+    if (token && (await requestRecheck(row.id, row.note, recheck.reason, token))) {
+      const sc = await loadScores(trialId, token)
+      if (sc) setScores(sc)
+    }
+    setRecheck(null)
+  }
+
+  const saveOp = async () => {
+    if (!newOp || !trialId || opBusy) return
+    setOpBusy(true)
+    const token = await portalToken()
+    if (token && (await addOperation(trialId, newOp, token))) {
+      setOps((await loadOperations(trialId, token)) ?? [])
+      setNewOp(null)
+    }
+    setOpBusy(false)
   }
 
   if (state === 'signedout')
@@ -591,6 +623,94 @@ export default function Results() {
                   {o.detail?.note && <span style={{ fontSize: 11, color: GREY, width: '100%' }}>{o.detail.note}</span>}
                 </div>
               ))}
+            {ops.filter((o) => o.kind !== 'spray').length > 0 && (
+              <>
+                <div style={{ ...eyebrow, marginTop: 12 }}>SOWING, FERTILISER &amp; OBSERVATIONS</div>
+                {ops
+                  .filter((o) => o.kind !== 'spray')
+                  .map((o, i) => (
+                    <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap', padding: '5px 0', borderBottom: '1px solid #F2F3F2', fontSize: 12.5 }}>
+                      <b style={{ color: GREEN }}>{o.kind}</b>
+                      <span style={{ fontWeight: 700 }}>{o.timing ?? '—'}</span>
+                      <span style={{ color: GREY }}>{o.performed_at ? new Date(o.performed_at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : 'date not recorded'}</span>
+                      {o.detail?.note && <span style={{ fontSize: 11, color: GREY, width: '100%' }}>{o.detail.note}</span>}
+                    </div>
+                  ))}
+              </>
+            )}
+            {newOp ? (
+              <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 8, background: '#FAFBFA', border: '1px solid #EDEEED' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr 150px', gap: 8, marginBottom: 8 }}>
+                  <select value={newOp.kind} onChange={(e) => setNewOp({ ...newOp, kind: e.target.value as NewOperation['kind'] })} style={{ font: 'inherit', fontSize: 12.5, padding: '5px 7px', borderRadius: 6, border: `1px solid ${HAIR}` }}>
+                    <option value="spray">spray</option>
+                    <option value="sow">sow</option>
+                    <option value="fertilise">fertilise</option>
+                    <option value="observation">observation</option>
+                  </select>
+                  <input value={newOp.timing ?? ''} onChange={(e) => setNewOp({ ...newOp, timing: e.target.value })} placeholder="Timing or label — B, IBS, topdress, blanket" style={{ font: 'inherit', fontSize: 12.5, padding: '5px 7px', borderRadius: 6, border: `1px solid ${HAIR}` }} />
+                  <input type="date" value={newOp.performed_at ?? ''} onChange={(e) => setNewOp({ ...newOp, performed_at: e.target.value })} style={{ font: 'inherit', fontSize: 12.5, padding: '5px 7px', borderRadius: 6, border: `1px solid ${HAIR}` }} />
+                </div>
+                <input value={newOp.note} onChange={(e) => setNewOp({ ...newOp, note: e.target.value })} placeholder="What went on and at what rate, who did it, conditions" style={{ width: '100%', boxSizing: 'border-box', font: 'inherit', fontSize: 12.5, padding: '5px 7px', borderRadius: 6, border: `1px solid ${HAIR}`, marginBottom: 8 }} />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <span onClick={saveOp} style={{ fontSize: 12, fontWeight: 800, color: '#fff', background: opBusy || !newOp.note.trim() ? '#B7C9C0' : GREEN, padding: '6px 12px', borderRadius: 7, cursor: opBusy || !newOp.note.trim() ? 'not-allowed' : 'pointer' }}>Save operation</span>
+                  <span onClick={() => setNewOp(null)} style={{ fontSize: 12, fontWeight: 700, color: GREY, padding: '6px 10px', cursor: 'pointer' }}>Cancel</span>
+                </div>
+              </div>
+            ) : (
+              <div onClick={() => setNewOp({ kind: 'spray', timing: '', performed_at: new Date().toISOString().slice(0, 10), note: '' })} style={{ marginTop: 8, fontSize: 12, fontWeight: 700, color: GREEN, cursor: 'pointer' }}>
+                + Record an operation from the office
+              </div>
+            )}
+            {issues.length > 0 && (
+              <>
+                <div style={{ ...eyebrow, marginTop: 12 }}>FIELD ISSUES FROM THE PHONE · {issues.filter((i) => i.status === 'open').length} OPEN</div>
+                {issues.map((i) => (
+                  <div key={i.id} style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap', padding: '5px 0', borderBottom: '1px solid #F2F3F2', fontSize: 12.5 }}>
+                    <b style={{ fontFamily: MONO }}>{i.plot}</b>
+                    <b style={{ color: i.status === 'open' ? '#cf4520' : GREEN }}>{i.kind}</b>
+                    <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.06em', padding: '2px 6px', borderRadius: 4, background: i.status === 'open' ? '#FBEDE8' : '#E3F1EA', color: i.status === 'open' ? '#cf4520' : '#00623C' }}>{i.status.toUpperCase()}</span>
+                    <span style={{ color: GREY }}>{new Date(i.raised_at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}</span>
+                    <span style={{ fontSize: 11.5, color: '#3E403E', width: '100%' }}>{i.text}</span>
+                    {i.fix && <span style={{ fontSize: 11, color: '#00623C', width: '100%' }}>✓ {i.fix}</span>}
+                  </div>
+                ))}
+              </>
+            )}
+            {siteRec && (
+              <>
+                <div style={{ ...eyebrow, marginTop: 12 }}>SITE RECORD FROM THE PHONE · {new Date(siteRec.recorded_at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}{siteRec.recorded_by?.name ? ` · ${siteRec.recorded_by.name}` : ''}</div>
+                <div style={{ display: 'flex', gap: 26, flexWrap: 'wrap', fontSize: 12 }}>
+                  <div>
+                    <div style={{ fontSize: 10, fontWeight: 800, color: GREY, letterSpacing: '.08em' }}>CORNERS</div>
+                    {siteRec.pinned && siteRec.corners ? (
+                      <div style={{ fontFamily: MONO, fontSize: 11 }}>
+                        A {siteRec.corners.A.lat.toFixed(6)}, {siteRec.corners.A.lng.toFixed(6)} ±{siteRec.corners.A.accuracy.toFixed(1)} m<br />
+                        B {siteRec.corners.B.lat.toFixed(6)}, {siteRec.corners.B.lng.toFixed(6)} ±{siteRec.corners.B.accuracy.toFixed(1)} m<br />
+                        bearing {siteRec.bearing_deg ?? '—'}° · front edge {siteRec.front_edge_m ?? '—'} m · plots marked pegged
+                      </div>
+                    ) : (
+                      <div style={{ color: GREY }}>not pinned on the phone yet</div>
+                    )}
+                  </div>
+                  {siteRec.fert.length > 0 && (
+                    <div>
+                      <div style={{ fontSize: 10, fontWeight: 800, color: GREY, letterSpacing: '.08em' }}>FERTILISER NOTED ON THE PHONE</div>
+                      {siteRec.fert.map((f, i) => (
+                        <div key={i}>
+                          <b>{f.t}</b> <span style={{ color: GREY }}>{f.s} · {f.d}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {siteRec.notes && (
+                    <div style={{ flexBasis: '100%' }}>
+                      <div style={{ fontSize: 10, fontWeight: 800, color: GREY, letterSpacing: '.08em' }}>SITE NOTES</div>
+                      <div style={{ whiteSpace: 'pre-wrap' }}>{siteRec.notes}</div>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
             <div style={{ ...eyebrow, marginTop: 12 }}>SOIL TESTS</div>
             {soil.length === 0 && <div style={{ fontSize: 12, color: GREY }}>No soil tests recorded for this site yet — send the lab reports in and they'll live here.</div>}
             {soil.map((s) => (
@@ -1153,7 +1273,19 @@ export default function Results() {
                   <span title="Correct this value (logged)" onClick={() => setEdit(editing ? null : { measure: k, val: String(v), reason: '', busy: false })} style={{ cursor: 'pointer', color: editing ? INK : GREY, fontSize: 12 }}>
                     ✎
                   </span>
+                  <span title="Ask the phone to re-score this plot" onClick={() => setRecheck(recheck?.measure === k ? null : { measure: k, reason: '', busy: false })} style={{ cursor: 'pointer', color: recheck?.measure === k ? INK : GREY, fontSize: 12 }}>
+                    ⚑
+                  </span>
                 </div>
+                {recheck?.measure === k && (
+                  <div style={{ margin: '6px 0 2px', padding: '8px 9px', borderRadius: 8, background: '#FAFBFA', border: `1px solid #EDEEED` }}>
+                    <input value={recheck.reason} onChange={(e) => setRecheck({ ...recheck, reason: e.target.value })} placeholder="Why it needs another look (shows on the phone)" style={{ width: '100%', boxSizing: 'border-box', font: 'inherit', fontSize: 12, padding: '5px 7px', borderRadius: 6, border: `1px solid ${HAIR}`, marginBottom: 6 }} />
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <span onClick={saveRecheck} style={{ fontSize: 11.5, fontWeight: 800, color: '#fff', background: recheck.reason.trim() && !recheck.busy ? GREEN : '#B7C9C0', padding: '5px 10px', borderRadius: 7, cursor: recheck.reason.trim() ? 'pointer' : 'not-allowed' }}>Ask for recheck</span>
+                      <span onClick={() => setRecheck(null)} style={{ fontSize: 11.5, fontWeight: 700, color: GREY, padding: '5px 8px', cursor: 'pointer' }}>Cancel</span>
+                    </div>
+                  </div>
+                )}
                 {editing && (
                   <div style={{ margin: '6px 0 2px', padding: '8px 9px', borderRadius: 8, background: '#FAFBFA', border: `1px solid #EDEEED` }}>
                     <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>

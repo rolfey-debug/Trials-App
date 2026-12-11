@@ -177,7 +177,7 @@ export default function Harvest() {
       setAssess((a) => [...a, r!])
     }
     let ok = await saveOfficeScores(trialId, r.n, changes.inserts, token)
-    for (const c of changes.corrections) ok = (await correctScore(c.row.id, trialId, c.row.plot, c.row.measure, Number(c.row.value), c.value, reason.trim(), token)) && ok
+    for (const c of changes.corrections) ok = (await correctScore(c.row.id, trialId, c.row.plot, c.row.measure, Number(c.row.value), c.value, reason.trim(), token, r.n)) && ok
     const sc = (await loadScores(trialId, token)) ?? []
     setScores(sc)
     setEntries({})

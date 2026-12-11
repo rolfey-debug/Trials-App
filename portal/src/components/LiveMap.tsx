@@ -269,8 +269,11 @@ export default function LiveMap() {
 
   if (state === 'signedout')
     return (
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8A8C8A', fontSize: 14 }}>
-        Sign in (bottom left) to see the live site map.
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center', justifyContent: 'center', color: '#8A8C8A', fontSize: 14 }}>
+        <div>Sign in (bottom left) to see the live site map.</div>
+        <span onClick={() => nav('plotmap')} style={{ fontSize: 12, fontWeight: 700, color: GREEN, cursor: 'pointer' }}>
+          Plot layout (schematic) →
+        </span>
       </div>
     )
 
