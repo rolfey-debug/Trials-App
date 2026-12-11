@@ -622,7 +622,8 @@ function StepDesign({ d, patch, patchDesign, planned, measures }: { d: TrialDraf
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: 18, alignItems: 'start' }}>
-      <div style={{ display: 'grid', gap: 14 }}>
+      {/* minWidth 0: a wide plan (18 positions) scrolls inside its card instead of running under the advisor */}
+      <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
         <div style={card}>
           <div style={sectionLabel}>DESIGN</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
@@ -672,7 +673,7 @@ function StepDesign({ d, patch, patchDesign, planned, measures }: { d: TrialDraf
           </div>
         </div>
 
-        <div style={card}>
+        <div style={{ ...card, minWidth: 0 }}>
           <div style={sectionLabel}>{d.lockedPlots ? 'PLOT PLAN · AS SAVED ON THE RECORD' : `PLOT PLAN · SEED ${d.design.seed}`}</div>
           {d.lockedPlots && (
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#FFF4D6', border: '1px solid #F2DDA6', fontSize: 12, color: '#5A4300', lineHeight: 1.45 }}>
