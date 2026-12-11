@@ -9,7 +9,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { areaM2, bearingDeg, blockOutline, blockPlots, haversineM, ringFromGeoJson, type BlockCell, type BlockSpec, type LatLng, pointsFromGeoJson } from '../../../shared/geometry'
 import { addSiteFeature, cellsFromTreatments, clearPlacement, loadLiveTrials, loadSiteFeatures, loadSitePlots, loadTreatments, portalToken, removeSiteFeature, savePlacement, saveSiteOutline, type FeatureKind, type LiveTrial, type PlotRow, type SiteFeatureRow } from '../lib/db'
-import { MONO } from '../state'
+import { MONO, useApp } from '../state'
 
 const GREEN = '#007749'
 const INK = '#141414'
@@ -106,6 +106,7 @@ export default function SitePlanner() {
   const draftOutlineRef = useRef<LatLng[]>([])
   const draftFeatureRef = useRef<DraftFeature | null>(null)
 
+  const { s: app } = useApp()
   const [state, setState] = useState<'loading' | 'ready' | 'signedout'>('loading')
   const [trials, setTrials] = useState<LiveTrial[]>([])
   const [selSite, setSelSite] = useState<string | null>(null)
@@ -152,6 +153,9 @@ export default function SitePlanner() {
     }
     const t = await loadLiveTrials(token)
     setTrials(t ?? [])
+    // open on the site of the trial being worked on elsewhere in the portal
+    const cur = app.trialId ? (t ?? []).find((x) => x.id === app.trialId) : null
+    if (cur?.site_id) setSelSite((prev) => prev ?? cur.site_id)
     setState('ready')
     return token
   }

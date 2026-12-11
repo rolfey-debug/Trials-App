@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { correctScore, ensureHarvestRound, loadAssessments, loadLiveTrials, loadScores, loadTreatments, portalToken, saveHarvestSettings, saveOfficeScores, type AssessmentRow, type LiveTrial, type ScoreRow, type TreatmentRow } from '../lib/db'
 import { AREA_KEY, BUCKET_KEY, MOISTURE_KEY, YIELD_KEY, harvestedAreaM2, moistureStandard, yieldFromBucket } from '../lib/harvest'
 import { serpentine } from '../lib/printouts'
+import { useApp } from '../state'
 
 const GREEN = '#007749'
 const GREY = '#8A8C8A'
@@ -28,7 +29,13 @@ type Entry = Partial<Record<Field, string>>
 
 export default function Harvest() {
   const [trials, setTrials] = useState<LiveTrial[]>([])
-  const [trialId, setTrialId] = useState<string | null>(null)
+  const { s: app, pickTrial } = useApp()
+  const [trialId, setTrialIdLocal] = useState<string | null>(null)
+  const setTrialId = (id: string | null, list: LiveTrial[] = trials) => {
+    setTrialIdLocal(id)
+    const t = list.find((x) => x.id === id)
+    if (t) pickTrial({ id: t.id, name: t.name })
+  }
   const [trts, setTrts] = useState<TreatmentRow[]>([])
   const [assess, setAssess] = useState<AssessmentRow[]>([])
   const [scores, setScores] = useState<ScoreRow[]>([])
@@ -47,8 +54,8 @@ export default function Harvest() {
       if (!token) return setState('signedout')
       const t = (await loadLiveTrials(token)) ?? []
       setTrials(t)
-      const first = t.find((x) => /harvest/i.test(x.status)) ?? t.find((x) => x.status === 'active') ?? t[0]
-      if (first) setTrialId(first.id)
+      const first = t.find((x) => x.id === app.trialId) ?? t.find((x) => /harvest/i.test(x.status)) ?? t.find((x) => x.status === 'active') ?? t[0]
+      if (first) setTrialId(first.id, t)
     })()
   }, [])
 

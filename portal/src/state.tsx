@@ -44,6 +44,10 @@ export interface AppState {
   droneOp: number
   /** Trial opened for editing in the builder; null means a new trial. */
   editTrialId: string | null
+  /** The trial being worked on: Results, Harvest, Plans & signs and the Site
+   * planner all open on it, so switching screens keeps the same trial. */
+  trialId: string | null
+  curTrialName: string | null
 }
 
 const initial: AppState = {
@@ -84,6 +88,8 @@ const initial: AppState = {
   drone: 'NDVI',
   droneOp: 65,
   editTrialId: null,
+  trialId: null,
+  curTrialName: null,
 }
 
 export interface Store {
@@ -91,6 +97,8 @@ export interface Store {
   set: (patch: Partial<AppState> | ((prev: AppState) => Partial<AppState>)) => void
   nav: (screen: Screen, more?: Partial<AppState>) => void
   allT: () => Treatment[]
+  /** Make a trial the one the screens open on (null clears it). */
+  pickTrial: (trial: { id: string; name: string } | null) => void
 }
 
 const Ctx = createContext<Store | null>(null)
@@ -104,6 +112,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       s,
       set,
       nav: (screen, more) => set({ screen, picker: false, expMenu: false, ...more }),
+      pickTrial: (t) => set({ trialId: t?.id ?? null, curTrialName: t?.name ?? null }),
       allT: () =>
         BASE_TREATMENTS.concat(
           s.extras.map((e) => ({

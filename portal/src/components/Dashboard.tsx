@@ -28,7 +28,12 @@ const field: React.CSSProperties = { width: '100%', padding: '8px 10px', fontSiz
 const lbl: React.CSSProperties = { fontSize: 10, fontWeight: 800, letterSpacing: '.1em', color: '#8A8C8A', margin: '10px 0 4px' }
 
 function EditModal({ trial, token, onDone }: { trial: LiveTrial; token: string; onDone: (changed: boolean) => void }) {
-  const { nav } = useApp()
+  const { nav, pickTrial } = useApp()
+  const go = (screen: 'results' | 'harvest' | 'outputs' | 'planner') => {
+    pickTrial({ id: trial.id, name: trial.name })
+    onDone(false)
+    nav(screen)
+  }
   const [f, setF] = useState<TrialPatch>({
     name: trial.name, season: trial.season, status: trial.status, crop: trial.crop,
     variety: trial.variety, sown_date: trial.sown_date, aim: trial.aim,
@@ -59,6 +64,20 @@ function EditModal({ trial, token, onDone }: { trial: LiveTrial; token: string; 
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
           <div style={{ fontSize: 16, fontWeight: 800, color: '#141414', flex: 1 }}>Edit trial</div>
           <div onClick={() => onDone(false)} className="hv-close" style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 7, fontSize: 16, color: '#8A8C8A', cursor: 'pointer' }}>×</div>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+          {(
+            [
+              ['results', 'Results'],
+              ['harvest', 'Harvest'],
+              ['outputs', 'Plans & signs'],
+              ['planner', 'Site planner'],
+            ] as Array<['results' | 'harvest' | 'outputs' | 'planner', string]>
+          ).map(([k, l]) => (
+            <span key={k} onClick={() => go(k)} style={{ fontSize: 12, fontWeight: 700, color: '#00623C', background: '#E3F1EA', padding: '5px 10px', borderRadius: 999, cursor: 'pointer' }}>
+              {l} ›
+            </span>
+          ))}
         </div>
         <div style={lbl}>NAME</div>
         <input value={f.name ?? ''} onChange={(e) => setF({ ...f, name: e.target.value })} style={field} />
@@ -124,7 +143,7 @@ function EditModal({ trial, token, onDone }: { trial: LiveTrial; token: string; 
 }
 
 export default function Dashboard() {
-  const { s, set, nav } = useApp()
+  const { s, set, nav, pickTrial } = useApp()
   const [token, setToken] = useState<string | null>(null)
   const [live, setLive] = useState<LiveTrial[] | null>(null)
   const [checked, setChecked] = useState(false)
@@ -146,6 +165,14 @@ export default function Dashboard() {
   }, [])
 
   const isLive = !!token && live !== null
+  /** Seasons present in the database, newest first; the filter follows the
+   * data instead of a fixed list, and lands on the latest season when the
+   * saved choice has no trials. */
+  const seasons = [...new Set((live ?? []).map((t) => t.season).filter((x): x is number => x != null))].sort((a, b) => b - a)
+  useEffect(() => {
+    if (!isLive || !seasons.length || s.season === 'All') return
+    if (!seasons.some((y) => `W${y}` === s.season)) set({ season: `W${seasons[0]}` })
+  }, [isLive, seasons.join(','), s.season]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- live rows -----------------------------------------------------------
   const q = s.q.toLowerCase()
@@ -223,9 +250,9 @@ export default function Dashboard() {
         <div style={{ flex: 1 }} />
         <select value={s.season} onChange={(e) => set({ season: e.target.value })} style={{ padding: '8px 10px', fontSize: 12.5, fontWeight: 700, color: '#141414', border: '1px solid #E4E4E6', borderRadius: 8, background: '#fff', outline: 'none' }}>
           <option value="All">All seasons</option>
-          <option value="W2027">Winter 2027</option>
-          <option value="W2026">Winter 2026</option>
-          <option value="W2025">Winter 2025</option>
+          {(isLive ? seasons : [2027, 2026, 2025]).map((y) => (
+            <option key={y} value={`W${y}`}>Winter {y}</option>
+          ))}
         </select>
       </div>
 
@@ -250,7 +277,7 @@ export default function Dashboard() {
             return (
               <div
                 key={t.id}
-                onClick={() => setEditing(t)}
+                onClick={() => { pickTrial({ id: t.id, name: t.name }); setEditing(t) }}
                 className="hv-row"
                 style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, alignItems: 'center', padding: '14px 18px', borderTop: '1px solid #F0F1F0', cursor: 'pointer', background: '#fff' }}
               >

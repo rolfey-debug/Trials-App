@@ -3,7 +3,7 @@
  * the real backend under RLS; everything renders from scores + treatments. */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { addOperation, correctScore, documentUrl, openStoredDocument, loadCalibrations, loadDocuments, loadIssues, loadLiveTrials, loadMeasureLibrary, loadOperations, loadScores, loadSiteRecord, loadSiteWeather, loadSoilTests, loadTreatments, loadTrialPhotos, photoObjectUrl, portalToken, refreshWeather, requestRecheck, type Calibration, type DocumentRow, type FieldIssueRow, type FieldSiteRecord, type LiveTrial, type MeasureDef, type NewOperation, type OperationRow, type PhotoRow, type ScoreRow, type SoilTestRow, type TreatmentRow, type WeatherDay } from '../lib/db'
-import { MONO } from '../state'
+import { MONO, useApp } from '../state'
 import { applyCalibrations, loadFixture, seasonSummary } from '../lib/pheno'
 import type { SiteWeather } from '../../../shared/phenology/engine'
 import { exportResults } from '../lib/exportXlsx'
@@ -144,8 +144,15 @@ interface Tip {
 }
 
 export default function Results() {
+  const { s: app, pickTrial } = useApp()
   const [trials, setTrials] = useState<LiveTrial[] | null>(null)
-  const [trialId, setTrialId] = useState<string | null>(null)
+  const [trialId, setTrialIdLocal] = useState<string | null>(null)
+  /** The selected trial is shared with the other screens. */
+  const setTrialId = (id: string | null, list: LiveTrial[] | null = trials) => {
+    setTrialIdLocal(id)
+    const t = list?.find((x) => x.id === id)
+    if (t) pickTrial({ id: t.id, name: t.name })
+  }
   const [allScores, setScores] = useState<ScoreRow[]>([])
   const [round, setRound] = useState<number | null>(null)
   const [trts, setTrts] = useState<TreatmentRow[]>([])
@@ -202,8 +209,8 @@ export default function Results() {
       }
       if (t) {
         setTrials(t)
-        const first = t.find((x) => x.scores > 0) ?? t[0]
-        if (first) setTrialId(first.id)
+        const first = t.find((x) => x.id === app.trialId) ?? t.find((x) => x.scores > 0) ?? t[0]
+        if (first) setTrialId(first.id, t)
       }
     })()
   }, [])

@@ -94,7 +94,7 @@ interface Ref {
 }
 
 export default function TrialBuilder() {
-  const { s, nav } = useApp()
+  const { s, nav, pickTrial } = useApp()
   const editId = s.editTrialId
   const [step, setStep] = useState<BStep>('basics')
   const [d, setD] = useState<TrialDraft>(() => (editId ? initialDraft() : loadDraft()))
@@ -139,6 +139,7 @@ export default function TrialBuilder() {
         return
       }
       origDesign.current = (t.design ?? {}) as Record<string, unknown>
+      pickTrial({ id: t.id, name: t.name })
       setD(draftFromTrial(t, trts ?? [], assess ?? [], treatmentLines))
       setEditLoad('ready')
     })()

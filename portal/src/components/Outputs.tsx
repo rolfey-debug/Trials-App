@@ -34,10 +34,15 @@ const inputStyle: React.CSSProperties = { width: '100%', padding: '8px 11px', fo
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${HAIR}`, borderRadius: 12, padding: '14px 16px' }
 
 export default function Outputs() {
-  const { nav } = useApp()
+  const { nav, s: app, pickTrial } = useApp()
   const [auth, setAuth] = useState<'loading' | 'ok' | 'signedout'>('loading')
   const [trials, setTrials] = useState<LiveTrial[]>([])
-  const [trialId, setTrialId] = useState<string | null>(null)
+  const [trialId, setTrialIdLocal] = useState<string | null>(null)
+  const setTrialId = (id: string | null, list: LiveTrial[] = trials) => {
+    setTrialIdLocal(id)
+    const t = list.find((x) => x.id === id)
+    if (t) pickTrial({ id: t.id, name: t.name })
+  }
   const [trts, setTrts] = useState<TreatmentRow[]>([])
   const [assess, setAssess] = useState<AssessmentRow[]>([])
   const [measures, setMeasures] = useState<Map<string, MeasureDef>>(new Map())
@@ -92,8 +97,8 @@ export default function Outputs() {
       setPeople(ppl ?? [])
       setTrials(t ?? [])
       setMeasures(new Map((lib ?? []).map((m) => [m.key, m])))
-      const first = (t ?? []).find((x) => x.status === 'draft' || x.status === 'approved') ?? (t ?? [])[0]
-      if (first) setTrialId(first.id)
+      const first = (t ?? []).find((x) => x.id === app.trialId) ?? (t ?? []).find((x) => x.status === 'draft' || x.status === 'approved') ?? (t ?? [])[0]
+      if (first) setTrialId(first.id, t ?? [])
       setAuth('ok')
     })()
   }, [])
