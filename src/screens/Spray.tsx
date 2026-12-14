@@ -2,7 +2,7 @@ import React from 'react'
 import { C, MONO } from '../theme'
 import { useApp } from '../store/store'
 import { ScreenTitle } from '../components/bits'
-import { mixNote, plotsByTreatment, treatmentByN } from '../lib/trial'
+import { mixNote, plotsByTreatment, repOf, treatmentByN } from '../lib/trial'
 import { sprayRun, timingKeys, withSprayRun } from '../lib/syncRows'
 import type { Issue } from '../store/types'
 
@@ -19,9 +19,14 @@ export function Spray() {
   const timing = ts.sprayTiming && timings.includes(ts.sprayTiming) ? ts.sprayTiming : timings[0]
   const run = sprayRun(ts, timing)
   const setTiming = (k: string) => mutTrial(null, (t) => void (t.sprayTiming = k))
-  /** Treatments sprayed on this timing: everything on A, B-sprayed ones after. */
-  const onTiming = (t: { bSpray: boolean }) => timing === 'A' || t.bSpray
+  /** Reps this timing covers when the blocks are sprayed on different days. */
+  const repsFor = doc.timingReps?.[timing]
+  const plotsFor = (t: { n: number; plots: number[] }) => (pbt[t.n] ?? t.plots).filter((p) => !repsFor || repsFor.includes(repOf(doc, p)))
+  /** Treatments sprayed on this timing: those with plots in its block, and on
+   * a trial without blocks everything on A and the B-sprayed ones after. */
+  const onTiming = (t: { n: number; bSpray: boolean; plots: number[] }) => (repsFor ? plotsFor(t).length > 0 : timing === 'A' || t.bSpray)
   const dueOf = (k: string) => (k === 'A' ? doc.trial.timings.A.due : k === 'B' ? doc.trial.timings.B.due : undefined)
+  const blockLabel = repsFor ? ` · reps ${repsFor.join(', ')} · ${doc.treatments.reduce((n, t) => n + plotsFor(t).length, 0)} plots` : ''
 
   const setTab = (t: typeof tab) => mut(null, (d) => void (d.sprayTab = t))
 
@@ -130,7 +135,7 @@ export function Spray() {
     <div style={{ flex: 1, overflow: 'auto', padding: '10px 14px 12px' }}>
       <ScreenTitle
         title={`Spray day — App ${timing}`}
-        sub={`${dueOf(timing) ?? `Timing ${timing}`} · hand boom 2 m · ${doc.trial.waterRateLPerHa} L/ha · ${doc.trial.sprayVolumePerPlotMl} mL/plot`}
+        sub={`${dueOf(timing) ?? `Timing ${timing}`}${blockLabel} · hand boom 2 m · ${doc.trial.waterRateLPerHa} L/ha · ${doc.trial.sprayVolumePerPlotMl} mL/plot`}
       />
       {timings.length > 1 && (
         <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
@@ -246,7 +251,7 @@ export function Spray() {
                     <div style={{ fontSize: 13, fontWeight: 700 }}>
                       T{t.n} · {t.name}
                     </div>
-                    <div style={{ font: `500 11px ${MONO}`, color: C.grey }}>{(pbt[t.n] ?? t.plots).join(' · ')}</div>
+                    <div style={{ font: `500 11px ${MONO}`, color: C.grey }}>{plotsFor(t).join(' · ')}</div>
                   </div>
                   {!t.bSpray && (
                     <span style={{ font: `600 9px ${MONO}`, background: C.chipBg, color: C.grey, padding: '3px 6px', borderRadius: 5, flex: 'none' }}>

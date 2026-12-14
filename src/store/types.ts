@@ -92,6 +92,9 @@ export interface TrialDoc {
    * reproduce (rotated blocks, alleys): the phone then locates against the
    * office-placed plots and leaves plot placement to the office. */
   customGeometry?: boolean
+  /** Reps each spray timing covers when the blocks are sprayed on different
+   * days (A: [1,2,3], B: [4,5,6]); a timing not listed covers every rep. */
+  timingReps?: Record<string, number[]>
   /** Documents the office filed against the trial, newest first. */
   documents?: OfficeDocument[]
   /** Site features from the office planner: buffers, gates, hazards. */

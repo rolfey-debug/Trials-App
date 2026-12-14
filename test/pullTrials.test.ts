@@ -176,4 +176,10 @@ const cornersSite = { pinned: true, corners: { A: { lat: -35.9937, lng: 146.3921
 check('siteGrid: pinned corners win on a standard layout', siteGrid(cornersSite, doc)?.polygons.length === Object.values(doc.cells).filter((c) => typeof c === 'number').length)
 check('siteGrid: office plots win on a custom layout', siteGrid(cornersSite, { ...doc, customGeometry: true })?.polygons.length === 1)
 check('siteGrid: nothing without pins or plots', siteGrid({ pinned: false, corners: undefined, storedPlots: [] }, doc) === null)
+
+import { timingRepsOf } from '../src/lib/pullTrials'
+check('timingRepsOf: blocks named by timing give the reps per timing', JSON.stringify(timingRepsOf({ A: { reps: [1, 2, 3] }, B: { reps: [4, 5, 6] }, repBandsM: {} }, { A: {}, B: {}, C: {} })) === '{"A":[1,2,3],"B":[4,5,6]}')
+check('timingRepsOf: null without blocks', timingRepsOf(null, { A: {} }) === null && timingRepsOf({ repBandsM: {} }, { A: {} }) === null)
+const blockT: OfficeTrial = { ...builder, design: { ...(builder.design ?? {}), blocksSpec: { A: { reps: [1, 2] }, B: { reps: [3, 4] } } }, spraying: { ...(builder.spraying ?? {}), timings: { A: {}, B: {} } } }
+check('trialDocFromOffice: timingReps on the doc', JSON.stringify(trialDocFromOffice(blockT, lib).timingReps) === '{"A":[1,2],"B":[3,4]}')
 console.log(`pullTrials: ${passed} checks passed`)

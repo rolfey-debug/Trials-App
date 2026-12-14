@@ -251,6 +251,7 @@ export function trialDocFromOffice(t: OfficeTrial, lib: OfficeMeasure[]): TrialD
     },
     ...(Object.keys(tm).length ? { timingKeys: timingKeysOf(tm) } : {}),
     ...(d.blocksSpec ? { customGeometry: true } : {}),
+    ...(timingRepsOf(d.blocksSpec, tm) ? { timingReps: timingRepsOf(d.blocksSpec, tm)! } : {}),
     ...(t.documents?.length ? { documents: officeDocuments(t.documents) } : {}),
     ...(t.sites?.site_features?.length ? { siteFeatures: siteFeaturesFrom(t.sites.site_features) } : {}),
     treatments,
@@ -286,6 +287,19 @@ export function timingKeysOf(tm: Record<string, unknown>): string[] {
   const rest = keys.filter((k) => !/^[A-Z]$/.test(k))
   const out = [...letters, ...rest]
   return out.includes('A') ? out : ['A', ...out]
+}
+
+/** Which reps each spray timing covers, when the office layout names blocks
+ * by timing letter (blocksSpec.A.reps, blocksSpec.B.reps). Null when the
+ * layout has no per-timing blocks. */
+export function timingRepsOf(blocks: Record<string, unknown> | null | undefined, timings: Record<string, unknown>): Record<string, number[]> | null {
+  if (!blocks) return null
+  const out: Record<string, number[]> = {}
+  for (const k of Object.keys(timings)) {
+    const b = blocks[k] as { reps?: unknown } | undefined
+    if (b && Array.isArray(b.reps) && b.reps.every((r) => typeof r === 'number')) out[k] = b.reps as number[]
+  }
+  return Object.keys(out).length ? out : null
 }
 
 /** Where a filed document opens: Drive files by their link, anything else
