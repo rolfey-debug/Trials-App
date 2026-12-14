@@ -32,9 +32,10 @@ export async function photoUrl(id: string): Promise<string | null> {
   return blob ? URL.createObjectURL(blob) : null
 }
 
-/** Render a stored photo into a watermarked File (plot, treatment, trial,
- * date, GPS burned along the bottom). The stored original is untouched:
- * photos are trial evidence. */
+/** Render a stored photo into a watermarked File: a big plot and treatment
+ * badge top left (readable in the camera roll), and plot, treatment, trial,
+ * date and GPS along the bottom. The stored original is untouched: photos
+ * are trial evidence. */
 export async function watermarkFile(p: PhotoMeta, trialName: string): Promise<File | null> {
   const blob = await idb.getPhoto(p.id)
   if (!blob) return null
@@ -65,6 +66,34 @@ export async function watermarkFile(p: PhotoMeta, trialName: string): Promise<Fi
     ctx.font = `400 ${small}px -apple-system, system-ui, sans-serif`
     const gps = p.lat != null && p.lng != null ? ` · ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : ''
     ctx.fillText(`${p.date}${gps}`, pad, canvas.height - pad * 0.6, canvas.width - 2 * pad)
+
+    // big plot badge, top left: readable as a camera-roll thumbnail, which the
+    // bottom bar is not
+    const badgeH = Math.max(56, Math.round(canvas.height * 0.13))
+    const bpad = Math.round(badgeH * 0.18)
+    const plotPx = Math.round(badgeH * 0.56)
+    const trtPx = Math.round(badgeH * 0.26)
+    ctx.font = `800 ${plotPx}px -apple-system, system-ui, sans-serif`
+    const plotTxt = String(p.pid)
+    const trtTxt = `T${p.trt}`
+    const w = Math.max(ctx.measureText(plotTxt).width, (ctx.font = `700 ${trtPx}px -apple-system, system-ui, sans-serif`, ctx.measureText(trtTxt).width)) + bpad * 2
+    const x0 = Math.round(badgeH * 0.25)
+    const y0 = Math.round(badgeH * 0.25)
+    ctx.fillStyle = 'rgba(0,119,73,0.92)' // AGnVET green
+    const r = Math.round(badgeH * 0.14)
+    ctx.beginPath()
+    ctx.moveTo(x0 + r, y0)
+    ctx.arcTo(x0 + w, y0, x0 + w, y0 + badgeH, r)
+    ctx.arcTo(x0 + w, y0 + badgeH, x0, y0 + badgeH, r)
+    ctx.arcTo(x0, y0 + badgeH, x0, y0, r)
+    ctx.arcTo(x0, y0, x0 + w, y0, r)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = '#fff'
+    ctx.font = `800 ${plotPx}px -apple-system, system-ui, sans-serif`
+    ctx.fillText(plotTxt, x0 + bpad, y0 + bpad * 0.6 + plotPx * 0.82)
+    ctx.font = `700 ${trtPx}px -apple-system, system-ui, sans-serif`
+    ctx.fillText(trtTxt, x0 + bpad, y0 + badgeH - bpad * 0.55)
 
     const out = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode failed'))), 'image/jpeg', 0.85)
