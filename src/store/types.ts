@@ -25,6 +25,10 @@ export interface Treatment {
   name: string
   recipe: string
   perBatchMl?: number[]
+  /** Unit per perBatchMl entry when not mL: 'g' for a dry adjuvant or
+   * granule weighed straight in, 'mL stock' for a granule measured as stock
+   * solution. Same order as perBatchMl. */
+  perBatchUnit?: string[]
   bSpray: boolean
   plots: number[]
 }

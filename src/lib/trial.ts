@@ -138,26 +138,28 @@ export function fmtVal(m: MeasureDef, v: number | undefined): string {
 }
 
 /** Per-batch mixing note for the Mix checklist, derived from recipe + perBatchMl. */
-export function mixNote(t: { recipe: string; perBatchMl?: number[]; n: number }): string {
+export function mixNote(t: { recipe: string; perBatchMl?: number[]; perBatchUnit?: string[]; n: number }): string {
   if (t.n === 1) return 'Water only — spray first, clean boom'
   if (!t.perBatchMl || t.perBatchMl.length === 0) return 'Base cover at A — see rev. D'
-  // pair each product fragment of the recipe with its per-batch volume
-  const parts = t.recipe.split('+').map((s) => s.trim())
+  const unit = (i: number) => t.perBatchUnit?.[i] || 'mL'
+  // pair each product fragment of the recipe with its per-batch amount; the
+  // timing prefix ("A: ") and any rate text come off the product name
+  const parts = t.recipe.replace(/^[A-D]:\s*/, '').split(/\s*\+\s*|;\s*[A-D][^:]*:\s*/).map((s) => s.trim()).filter(Boolean)
   if (parts.length === t.perBatchMl.length) {
     return parts
       .map((p, i) => {
         const name = p
-          .replace(/\d+(\.\d+)?\s*(mL\/ha|g\/ha|%\s*v\/v|%)/gi, '')
+          .replace(/\d+(\.\d+)?\s*(mL\/ha|L\/ha|g\/ha|kg\/ha|%\s*[vw]\/v|%)/gi, '')
           .replace(/\s+/g, ' ')
           .trim()
-        return `${name} ${fmtMl(t.perBatchMl![i])}`
+        return `${name} ${fmtAmt(t.perBatchMl![i], unit(i))}`
       })
       .join(' + ')
   }
-  return t.perBatchMl.map(fmtMl).join(' + ')
+  return t.perBatchMl.map((v, i) => fmtAmt(v, unit(i))).join(' + ')
 }
 
-const fmtMl = (v: number) => `${+v.toFixed(2)} mL`
+const fmtAmt = (v: number, unit: string) => `${+v.toFixed(2)} ${unit}`
 
 /** Batch-volume math from the mixing plan: rate mL/ha ÷ water L/ha × batch L. */
 export function perBatchMl(rateMlPerHa: number, waterLPerHa: number, batchL: number): number {

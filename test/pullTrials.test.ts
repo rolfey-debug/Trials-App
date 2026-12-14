@@ -161,4 +161,10 @@ const docX = trialDocFromOffice(withExtras, lib)
 check('trialDocFromOffice: timingKeys, documents and siteFeatures land on the doc', docX.timingKeys?.join('') === 'ABC' && docX.documents?.[0].filename === 'Plan.pdf' && docX.siteFeatures?.[0].kind === 'hazard')
 check('trialDocFromOffice: no extras when the office set none', trialDocFromOffice(builder, lib).timingKeys === undefined || !!builder.spraying?.timings)
 
+
+// --- mix note units ------------------------------------------------------------
+import { mixNote } from '../src/lib/trial'
+check('mixNote: dry adjuvant in grams, liquids in mL, timing prefix dropped', mixNote({ n: 2, recipe: 'A: Crucial 1.5 L/ha + AMS 1% w/v', perBatchMl: [27, 18], perBatchUnit: ['mL', 'g'] }) === 'Crucial 27 mL + AMS 18 g')
+check('mixNote: granule as stock solution', mixNote({ n: 5, recipe: 'A: Crucial 1.5 L/ha + AMS 1% w/v + Glean 20 g/ha', perBatchMl: [27, 18, 100], perBatchUnit: ['mL', 'g', 'mL stock'] }) === 'Crucial 27 mL + AMS 18 g + Glean 100 mL stock')
+check('mixNote: without units everything is mL as before', mixNote({ n: 3, recipe: 'Crucial 3 L/ha + AMS 1% v/v', perBatchMl: [30, 10] }) === 'Crucial 30 mL + AMS 10 mL')
 console.log(`pullTrials: ${passed} checks passed`)
