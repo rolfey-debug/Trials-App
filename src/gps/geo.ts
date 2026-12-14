@@ -1,4 +1,4 @@
-import type { Corner, LatLng, StoredPlot, TrialDoc } from '../store/types'
+import type { Corner, LatLng, StoredPlot, TrialDoc, SiteInfo } from '../store/types'
 import { isTreatmentCell } from '../lib/trial'
 
 // Distance, bearing and projection live in the shared geometry library so the
@@ -84,6 +84,24 @@ export function gridFromStored(stored: StoredPlot[], doc: TrialDoc): SiteGrid {
   const plotL = first ? haversineM(first.corners[1], first.corners[2]) : doc.trial.plot.lengthM
   const bearing = first ? bearingDeg(first.corners[0], first.corners[1]) : 0
   return { bearingDeg: Math.round(bearing), frontEdgeM: +(plotW * doc.trial.grid.positions).toFixed(1), plotW, plotL, polygons }
+}
+
+/** The grid the phone locates plots against. A trial whose layout is not
+ * the phone's standard grid (the office record carries a custom blocks
+ * layout) takes the office-placed plots, which the office lays from the
+ * same pinned corners; otherwise the pinned corners win, then the office
+ * placement, then nothing. */
+export function siteGrid(site: Pick<SiteInfo, 'pinned' | 'corners' | 'storedPlots'>, doc: TrialDoc): SiteGrid | null {
+  const stored = site.storedPlots?.length ? gridFromStored(site.storedPlots, doc) : null
+  if (doc.customGeometry && stored) return stored
+  if (site.pinned && site.corners) {
+    try {
+      return gridFromCorners(site.corners.A, site.corners.B, doc)
+    } catch {
+      /* fall through to the office placement */
+    }
+  }
+  return stored
 }
 
 export interface Locate {

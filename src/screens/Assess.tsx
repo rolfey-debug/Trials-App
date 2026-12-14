@@ -5,7 +5,7 @@ import { useGps } from '../gps/useGps'
 import { fetchRecheckList, type RecheckItem } from '../lib/backend'
 import { assessmentOrder, capFor, decimalsFor, fixedBackspace, fixedKeyDigit, fmtVal, isScorableCell, measureFlat, measureGroups, repOf, rowOf, posOf, positionLabel, treatmentByN, unitOf, plotLabel } from '../lib/trial'
 import { analyzeCanopyPhoto, laiBackspace, laiKeyDigit, type CanopyAnalysis } from '../lib/lai'
-import { gridFromCorners, gridFromStored, locate } from '../gps/geo'
+import { locate, siteGrid } from '../gps/geo'
 import { compressAndStore } from '../lib/photo'
 import { PulseDot } from '../components/bits'
 
@@ -89,7 +89,7 @@ export function Assess() {
   const acc = gps.accuracy
   const warnCoarse = acc > 6
   let located: { row: number; pos: number } | null = null
-  const grid = useMemo(() => (ts.site.pinned && ts.site.corners ? gridFromCorners(ts.site.corners.A, ts.site.corners.B, doc) : ts.site.storedPlots?.length ? gridFromStored(ts.site.storedPlots, doc) : null), [ts.site.pinned, ts.site.corners, ts.site.storedPlots, doc])
+  const grid = useMemo(() => siteGrid(ts.site, doc), [ts.site.pinned, ts.site.corners, ts.site.storedPlots, doc])
   if (grid && gps.fix) {
     const hit = locate(gps.fix, grid)
     if (hit.row) located = { row: hit.row, pos: hit.pos! }

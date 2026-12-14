@@ -309,6 +309,9 @@ export interface PlotRowOut {
 export function peggedPlotRows(trialId: string, ts: Pick<TrialState, 'site'>, doc: TrialDoc): PlotRowOut[] | null {
   const s = ts.site
   if (!s.pinned || !s.corners) return null
+  // the phone's grid cannot express a custom layout: the corners still travel
+  // in the site record and the office lays the plots from them
+  if (doc.customGeometry) return null
   const grid = gridFromCorners(s.corners.A, s.corners.B, doc)
   const now = new Date().toISOString()
   return grid.polygons.map((p) => {

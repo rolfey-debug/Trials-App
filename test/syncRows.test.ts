@@ -123,6 +123,7 @@ check('peggedPlotRows: treatment plots and the reserve, not the spare', pr.lengt
 const p101 = pr.find((p) => p.plot === 101)!
 check('peggedPlotRows: WKT polygon with SRID, confirmed and pegged', p101.geom.startsWith('SRID=4326;POLYGON((') && p101.planned === false && p101.source === 'pegged' && p101.treatment === 1 && p101.rep === 1)
 check('peggedPlotRows: row and position from the plot id', p101.row === 1 && p101.position === 1 && pr.find((p) => p.plot === 201)!.row === 2)
+check('peggedPlotRows: a custom layout leaves placement to the office', peggedPlotRows(T, st, { ...doc, customGeometry: true }) === null)
 const stripDoc: TrialDoc = { ...doc, plotLabels: { '101': 1, '102': 2, '201': 3, '202': 4 } }
 check('peggedPlotRows: office plot numbers for strip-numbered demos', peggedPlotRows(T, st, stripDoc)!.find((p) => p.row === 2 && p.position === 1)!.plot === 3)
 
