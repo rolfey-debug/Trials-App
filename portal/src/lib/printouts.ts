@@ -111,6 +111,7 @@ export function normaliseUnit(u: string): string {
   if (k === 'g/ha') return 'g/ha'
   if (k === 'kg/ha') return 'kg/ha'
   if (k === '%v/v' || k === '%') return '% v/v'
+  if (k === '%w/v') return '% w/v' // dry adjuvants (AMS granule): grams per 100 mL of water
   if (k === 'ml/100l') return 'mL/100 L'
   if (k === 'g/100l') return 'g/100 L'
   return u.trim()
@@ -183,6 +184,8 @@ export function productInBatch(l: TreatmentLine, b: MixResult): { amount: number
       return { amount: l.rate * b.batchHa * 1000, unit: 'g' }
     case '% v/v':
       return { amount: (l.rate / 100) * b.batchL * 1000, unit: 'mL' }
+    case '% w/v':
+      return { amount: (l.rate / 100) * b.batchL * 1000, unit: 'g' }
     case 'mL/100 L':
       return { amount: (l.rate * b.batchL) / 100, unit: 'mL' }
     case 'g/100 L':

@@ -18,6 +18,7 @@ export interface OfficeTreatment {
     plots?: number[] | Record<string, number>
     plotsByRep?: Record<string, number>
     perBatchMl?: number[] | null
+    perBatchUnit?: string[] | null
     extraPlots?: number[]
     [k: string]: unknown
   } | null
@@ -207,6 +208,7 @@ export function trialDocFromOffice(t: OfficeTrial, lib: OfficeMeasure[]): TrialD
       bSpray: tr.b_spray,
       plots: plotList(tr.components).map(pidOf),
       ...(Array.isArray(tr.components?.perBatchMl) ? { perBatchMl: tr.components!.perBatchMl as number[] } : {}),
+      ...(Array.isArray(tr.components?.perBatchUnit) ? { perBatchUnit: tr.components!.perBatchUnit as string[] } : {}),
     }))
   const allPlots = treatments.flatMap((x) => x.plots)
   const d = t.design ?? {}
