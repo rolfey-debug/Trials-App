@@ -167,4 +167,13 @@ import { mixNote } from '../src/lib/trial'
 check('mixNote: dry adjuvant in grams, liquids in mL, timing prefix dropped', mixNote({ n: 2, recipe: 'A: Crucial 1.5 L/ha + AMS 1% w/v', perBatchMl: [27, 18], perBatchUnit: ['mL', 'g'] }) === 'Crucial 27 mL + AMS 18 g')
 check('mixNote: granule as stock solution', mixNote({ n: 5, recipe: 'A: Crucial 1.5 L/ha + AMS 1% w/v + Glean 20 g/ha', perBatchMl: [27, 18, 100], perBatchUnit: ['mL', 'g', 'mL stock'] }) === 'Crucial 27 mL + AMS 18 g + Glean 100 mL stock')
 check('mixNote: without units everything is mL as before', mixNote({ n: 3, recipe: 'Crucial 3 L/ha + AMS 1% v/v', perBatchMl: [30, 10] }) === 'Crucial 30 mL + AMS 10 mL')
+
+// --- custom layouts ---------------------------------------------------------------
+import { siteGrid } from '../src/gps/geo'
+const customT: OfficeTrial = { ...builder, design: { ...(builder.design ?? {}), blocksSpec: { columnPitchM: 3 } } }
+check('trialDocFromOffice: a blocks layout flags customGeometry', trialDocFromOffice(customT, lib).customGeometry === true && trialDocFromOffice(builder, lib).customGeometry === undefined)
+const cornersSite = { pinned: true, corners: { A: { lat: -35.9937, lng: 146.3921, accuracy: 1 }, B: { lat: -35.9937, lng: 146.3925, accuracy: 1 } }, storedPlots: storedPlotsFrom([{ plot: 101, geojson: { type: 'Polygon', coordinates: [[[146.39, -35.99], [146.39002, -35.99], [146.39002, -35.98989], [146.39, -35.98989], [146.39, -35.99]]] } }], doc) }
+check('siteGrid: pinned corners win on a standard layout', siteGrid(cornersSite, doc)?.polygons.length === Object.values(doc.cells).filter((c) => typeof c === 'number').length)
+check('siteGrid: office plots win on a custom layout', siteGrid(cornersSite, { ...doc, customGeometry: true })?.polygons.length === 1)
+check('siteGrid: nothing without pins or plots', siteGrid({ pinned: false, corners: undefined, storedPlots: [] }, doc) === null)
 console.log(`pullTrials: ${passed} checks passed`)

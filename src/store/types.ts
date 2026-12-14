@@ -88,6 +88,10 @@ export interface TrialDoc {
   positionCodes?: Record<string, string>
   /** Spray timings the office planned (A, B, …); A and B when unset. */
   timingKeys?: string[]
+  /** The office record describes a layout the phone's standard grid cannot
+   * reproduce (rotated blocks, alleys): the phone then locates against the
+   * office-placed plots and leaves plot placement to the office. */
+  customGeometry?: boolean
   /** Documents the office filed against the trial, newest first. */
   documents?: OfficeDocument[]
   /** Site features from the office planner: buffers, gates, hazards. */

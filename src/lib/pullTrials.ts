@@ -55,6 +55,8 @@ export interface OfficeTrial {
     source?: string
     /** Species strips of a matrix trial, one per position. */
     species?: Array<{ n: number; crop: string; variety?: string | null; code?: string | null }>
+    /** A layout the phone's standard grid cannot reproduce (rotated blocks, alleys). */
+    blocksSpec?: Record<string, unknown> | null
   } | null
   spraying: {
     waterRateLPerHa?: number
@@ -248,6 +250,7 @@ export function trialDocFromOffice(t: OfficeTrial, lib: OfficeMeasure[]): TrialD
       sourceDocument: d.source ?? 'Office portal',
     },
     ...(Object.keys(tm).length ? { timingKeys: timingKeysOf(tm) } : {}),
+    ...(d.blocksSpec ? { customGeometry: true } : {}),
     ...(t.documents?.length ? { documents: officeDocuments(t.documents) } : {}),
     ...(t.sites?.site_features?.length ? { siteFeatures: siteFeaturesFrom(t.sites.site_features) } : {}),
     treatments,

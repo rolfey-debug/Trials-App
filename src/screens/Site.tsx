@@ -43,7 +43,20 @@ export function Site() {
 
       <Eyebrow>GPS &amp; PLOT GRID</Eyebrow>
       <div style={{ background: '#fff', border: `1px solid ${ts.site.pinned ? C.green : C.hairline}`, borderRadius: 13, padding: '12px 14px', marginBottom: 12 }}>
-        {ts.site.pinned && ts.site.corners ? (
+        {doc.customGeometry && ts.site.storedPlots?.length ? (
+          <>
+            <div style={{ fontSize: 13, fontWeight: 700, color: C.greenDark, marginBottom: 3 }}>✓ Plots placed by the office{ts.site.pinned ? ' from your corner pins' : ''}</div>
+            <div style={{ font: `500 10.5px ${MONO}`, color: C.grey, marginBottom: 8 }}>
+              {ts.site.storedPlots.length} PLOTS{ts.site.storedAt ? ` · PULLED ${ts.site.storedAt.slice(0, 10)}` : ''}{ts.site.pinned && ts.site.corners ? ` · PINS ±${ts.site.corners.A.accuracy.toFixed(1)} M` : ''}
+            </div>
+            <div style={{ fontSize: 12, color: C.body, lineHeight: 1.5, marginBottom: 8 }}>
+              This layout has blocks and alleys the phone's own grid cannot draw, so GPS locating uses the office placement. Re-pinning the corners sends them to the office; it does not redraw the plots here.
+            </div>
+            <div onClick={() => go('setup')} style={{ fontSize: 12.5, fontWeight: 700, color: C.green, cursor: 'pointer' }}>
+              Re-mark the corners ›
+            </div>
+          </>
+        ) : ts.site.pinned && ts.site.corners ? (
           <>
             <div style={{ fontSize: 13, fontWeight: 700, color: C.greenDark, marginBottom: 3 }}>✓ Grid pinned from 2 corners</div>
             <div style={{ font: `500 10.5px ${MONO}`, color: C.grey, marginBottom: 8 }}>

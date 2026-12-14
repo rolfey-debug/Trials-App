@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LatLng, TrialDoc, TrialState } from '../store/types'
-import { gridFromCorners, haversineM } from '../gps/geo'
+import { haversineM, siteGrid } from '../gps/geo'
 import {
   BaseCorrector, Coverage, Frame, TrackFilter,
   crossTrack, fitLine, pickSwath, plotAt, rightOf, steer, unit, vadd, vlen, vmul, vsub,
@@ -127,10 +127,10 @@ export function useGuidance(doc: TrialDoc, ts: TrialState) {
         }
         if (job.drift && Date.now() - job.drift.ts < DRIFT_TTL) live.drift = { e: job.drift.e, n: job.drift.n }
       }
-      const corners = pinnedCorners()
-      if (corners) {
+      const grid = siteGrid(tsRef.current.site, docRef.current)
+      if (grid) {
         const f = live.frame
-        live.plots = gridFromCorners(corners.A, corners.B, docRef.current).polygons.map((p) => ({ pid: p.pid, poly: p.corners.map((c) => f.toEN(c)), centre: f.toEN(p.centre) }))
+        live.plots = grid.polygons.map((p) => ({ pid: p.pid, poly: p.corners.map((c) => f.toEN(c)), centre: f.toEN(p.centre) }))
       }
     },
     [doc.id, live]
