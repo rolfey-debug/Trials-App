@@ -42,10 +42,23 @@ export const isTreatmentCell = (v: CellKind | undefined): v is number => typeof 
  * analysis. Spare, skip and reserve cells have nothing to score. */
 export const isScorableCell = (v: CellKind | undefined): boolean => typeof v === 'number' || v === 'out'
 
-/** Serpentine assessment order: pos 1 rows 1→12, pos 2 rows 12→1, … treatment and out cells. */
+/** Serpentine assessment order: pos 1 rows 1→12, pos 2 rows 12→1, … treatment and out cells.
+ * With trial.walk 'row' the serpentine runs along the rows instead: row 1
+ * pos 1→n, row 2 pos n→1, … (101, 102, 103 … then back along the next band). */
 export function assessmentOrder(doc: TrialDoc): number[] {
   const { rows, positions } = doc.trial.grid
   const order: number[] = []
+  if (doc.trial.walk === 'row') {
+    for (let r = 1; r <= rows; r++) {
+      let pp = Array.from({ length: positions }, (_, i) => i + 1)
+      if (r % 2 === 0) pp = pp.reverse()
+      for (const pos of pp) {
+        const pid = r * 100 + pos
+        if (isScorableCell(doc.cells[pid])) order.push(pid)
+      }
+    }
+    return order
+  }
   for (let pos = 1; pos <= positions; pos++) {
     let rr = Array.from({ length: rows }, (_, i) => i + 1)
     if (pos % 2 === 0) rr = rr.reverse()
