@@ -45,6 +45,9 @@ export interface OfficeTrial {
     type?: string
     reps?: number
     blocking?: string
+    /** Assessment walk order on the phone: 'row' walks along each rep band
+     * (101, 102, 103 …), default serpentine by position. */
+    walkOrder?: 'position' | 'row'
     grid?: { rows: number; positions: number }
     plot?: { widthM: number; lengthM: number; areaM2: number }
     reservePlots?: number[]
@@ -240,6 +243,7 @@ export function trialDocFromOffice(t: OfficeTrial, lib: OfficeMeasure[]): TrialD
       design: d.type ?? 'RCBD',
       reps,
       blocking: 'row',
+      ...(d.walkOrder === 'row' ? { walk: 'row' as const } : {}),
       grid: { rows, positions },
       repBands: repBandsFor(t, rows, reps),
       plot,
@@ -259,7 +263,11 @@ export function trialDocFromOffice(t: OfficeTrial, lib: OfficeMeasure[]): TrialD
     marginalPlots: (d.marginalPlots ?? []).map(pidOf),
     plotIdRule: strips ? 'plot = strip number (office plots 1–99 laid along the front edge)' : 'plot = rep × 100 + position',
     walkOrders: {
-      assessment: strips ? 'Along the front edge in strip order.' : 'Serpentine by position: pos 1 rows 1→n, pos 2 rows n→1, … treatment plots only.',
+      assessment: strips
+        ? 'Along the front edge in strip order.'
+        : d.walkOrder === 'row'
+          ? 'Serpentine by row: row 1 pos 1→n (101, 102, 103 …), row 2 pos n→1, … treatment plots only.'
+          : 'Serpentine by position: pos 1 rows 1→n, pos 2 rows n→1, … treatment plots only.',
       fieldDay: d.type === 'Demo' || strips ? 'Walk the single row in treatment order.' : 'Rep 1 display walk across the front rows.',
     },
     ...(strips ? { plotLabels } : {}),

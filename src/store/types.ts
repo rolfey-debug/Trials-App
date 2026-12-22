@@ -55,6 +55,10 @@ export interface TrialDoc {
     reps: number
     /** How reps block onto the grid: by position bands (default) or row bands. */
     blocking?: 'position' | 'row'
+    /** Assessment walk: serpentine by position (default, across the rep rows
+     * one position at a time) or by row (along each rep band: 101, 102, 103 …
+     * then back along the next). The office sets it per trial. */
+    walk?: 'position' | 'row'
     grid: { rows: number; positions: number }
     repBands: Record<string, number[]>
     plot: { widthM: number; lengthM: number; areaM2: number }
